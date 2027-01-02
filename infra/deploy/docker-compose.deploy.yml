@@ -304,6 +304,10 @@ services:
         VITE_FEATURE_PORTAL_MESSAGES: ${SHRI_WEB_PORTAL_MESSAGES:-off}
         VITE_FEATURE_PORTAL_REDESIGN: ${SHRI_WEB_PORTAL_REDESIGN:-off}
         VITE_FEATURE_PATIENT_VIDEO: ${SHRI_WEB_PATIENT_VIDEO:-off}
+        # The image viewer's screens and the stroke result card (D132, D133): "on" only with
+        # SHRI_DEMO=true (deploy.sh), "off" everywhere else.
+        VITE_FEATURE_IMAGE_VIEWER: ${SHRI_WEB_IMAGE_VIEWER:-off}
+        VITE_FEATURE_STROKE_ANALYSES: ${SHRI_WEB_STROKE_ANALYSES:-off}
     # SHRI_BIND is 127.0.0.1 behind a shared host's Nginx (deploy.sh sets it from SHRI_PUBLIC_URL),
     # so only that host reaches us; 0.0.0.0 on a host of our own.
     ports: !override

@@ -83,6 +83,11 @@ ARG VITE_FEATURE_PORTAL_MESSAGES=off
 ARG VITE_FEATURE_PORTAL_REDESIGN=off
 # The patient's video visit page (#635 Stage 4), patient portal: "on" only with SHRI_VIDEO=true (deploy.sh); "off" everywhere else.
 ARG VITE_FEATURE_PATIENT_VIDEO=off
+# The image viewer's screens ("Open in viewer", the visit's Scans list; D132) and the stroke result
+# card in that list (D133), doctors' portal: "on" only with SHRI_DEMO=true (deploy.sh), which also
+# serves the viewer under clinician/viewer/ (shri.conf.template); "off" everywhere else.
+ARG VITE_FEATURE_IMAGE_VIEWER=off
+ARG VITE_FEATURE_STROKE_ANALYSES=off
 WORKDIR /web
 COPY package.json package-lock.json .npmrc tsconfig.json tsconfig.app.json tsconfig.node.json ./
 # The apps import the shared session code (src/api) and the dev proxy's types (dev/).
@@ -102,7 +107,17 @@ RUN BASE_PATH="${SHRI_BASE_PATH}/" npm run build -w front-office \
  && PORTAL_BASE="${SHRI_BASE_PATH}/clinician/" npm run build -w doctors-portal \
  && npm run build:portal
 
+## The image viewer (D132): OHIF from its pinned release (frontend/viewer/ohif.env: the source
+## archive's SHA-256 and pnpm's binary package's SHA-512), OHIF's own lockfile frozen with no install
+## scripts, every shipped package checked against D75 (frontend/viewer/licences.mjs), served under
+## clinician/viewer/ (shri.conf.template). Only the built viewer leaves this stage (about 46 MB).
+FROM node:24.22.0-slim@sha256:91acba91b842bec0bf7ea6f5e09c644c7ccad72c4996ed9616d861d1c7cd60d4 AS viewer
+ARG SHRI_BASE_PATH=""
+COPY viewer /viewer
+RUN bash /viewer/build.sh "${SHRI_BASE_PATH}" /out
+
 FROM nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
 COPY --from=build /web/front-office/dist /srv/shri-web/front-office
 COPY --from=build /web/doctors-portal/dist /srv/shri-web/clinician
+COPY --from=viewer /out/viewer /srv/shri-web/clinician/viewer
 COPY --from=build /web/dist-portal /srv/shri-web/portal

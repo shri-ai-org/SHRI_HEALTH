@@ -124,6 +124,8 @@ If certbot needs the port-80 block first, install the site file, reload, run cer
 
 **The host's access log for our paths** goes to `/var/log/nginx/shri-deploy.access.log` (the project's name), with the path only and never a query string, as our own edge logs: sign-in codes, download tokens (D105) and Keycloak's one-time links stay out of it. `log-format.conf` defines that format once at http level (`conf.d`), because the path mode's file sits inside the host's own server block, where a format can't be defined. Install it before the site file, or `nginx -t` fails with an unknown log format. On a host set up before this, run `host-nginx` again and repeat the install lines.
 
+**The image viewer (D132)** at `/clinician/viewer/` gets its own block in the host's file, which passes our edge's policy on (`'unsafe-eval'` and WebAssembly for that path only, framed by the doctors' portal only); the host's stricter policy would stop the viewer. On a host set up before the viewer, run `host-nginx` again and repeat the install lines before turning the viewer on (`SHRI_DEMO=true` builds its screens). The viewer adds about 46 MB to the web image.
+
 **A path (`shri-ai.org/dep`):**
 
 ```bash
