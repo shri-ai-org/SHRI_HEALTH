@@ -1,13 +1,15 @@
 # Local and CI database: PostgreSQL 18 (latest 18.x minor) with pgvector at the version Amazon RDS
 # ships for PostgreSQL 18 (DECISIONS D24, D31; ADR-0012). Production is Amazon RDS, not this image.
-# The base image is pinned by digest and the pgvector source by SHA-256.
-FROM postgres:18.6-trixie@sha256:edb0c08dc33befd0262ab3b5cf1c4f3f8cfd8b09e88c05b45adee29d6761ddb6
+# The base image is pinned by digest and the pgvector source by SHA-256; its Debian packages are
+# brought up to date at build time, so security fixes don't wait for a new base digest.
+FROM postgres:18.7-trixie@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc
 
 ARG PGVECTOR_VERSION=0.8.2
 ARG PGVECTOR_SHA256=69f4019389af05dc1c9548deb8628e62878e6e207c03907f2b8af2016472cdaa
 
 RUN set -eux; \
     apt-get update; \
+    apt-get upgrade -y --no-install-recommends; \
     apt-get install -y --no-install-recommends \
         build-essential ca-certificates curl "postgresql-server-dev-${PG_MAJOR}"; \
     curl -fsSL -o /tmp/pgvector.tar.gz \

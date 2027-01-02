@@ -1,2 +1,9 @@
 # Advisories accepted for now, one per line: the ID, then a comment with the reason, the owner and
-# the date to look again. Nothing is listed: every HIGH and CRITICAL advisory fails the scan.
+# the date to look again. Every other HIGH and CRITICAL advisory fails the scan (for images, every
+# one with a fix; unfixed ones are listed in the job's output). Each line here is reviewed by
+# Thulasi (CODEOWNERS) like any other change.
+
+# guava 33.6.0 bundled inside Keycloak 26.8.1 (keycloak image): a denial of service when guava
+# deserializes crafted data. Only Keycloak's own release can replace its bundled jar; the Keycloak
+# upgrade is its own change, tested with both realms. Owner Thulasi; look again 2027-01-15.
+CVE-2026-102554

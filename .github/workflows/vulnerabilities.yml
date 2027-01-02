@@ -1,5 +1,8 @@
-# Known-vulnerability scan of every lockfile with Trivy (Apache-2.0, D75): the backend's hashed
-# Python locks and the npm lockfiles. Fails on HIGH and CRITICAL advisories. The Trivy binary is
+# Known-vulnerability scan with Trivy (Apache-2.0, D75): every lockfile (the backend's hashed
+# Python locks and the npm lockfiles), and every image we build (api, web, keycloak, postgres,
+# imaging-ai), operating-system packages included. Fails on HIGH and CRITICAL advisories; for
+# images, on those that have a fix (an unfixed one is listed in the job's output, not failed,
+# since nothing in this repository can fix it until the base image does). The Trivy binary is
 # downloaded from its release and checked against the published SHA-256, as the secret scan does
 # for gitleaks, so no third-party Action runs. An advisory that can't be fixed yet goes in
 # .trivyignore with its reason, its owner and a date to look again.
@@ -13,10 +16,15 @@ on:
       - '**/package-lock.json'
       - '.trivyignore'
       - '.github/workflows/vulnerabilities.yml'
+      - 'backend/Dockerfile'
+      - 'infra/deploy/nginx/Dockerfile'
+      - 'infra/keycloak/**'
+      - 'infra/compose/postgres/**'
+      - 'infra/imaging-ai/**'
   push:
     branches: [main]
   schedule:
-    - cron: '17 3 * * 1'  # weekly: new advisories against lockfiles that didn't change
+    - cron: '17 3 * * 1'  # weekly: new advisories against lockfiles and images that didn't change
 
 permissions:
   contents: read
@@ -64,3 +72,65 @@ jobs:
         run: |
           "$RUNNER_TEMP/trivy" fs --scanners vuln --severity HIGH,CRITICAL --exit-code 1 \
             --ignorefile .trivyignore --no-progress "$RUNNER_TEMP/scan"
+
+  images:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: api
+            build: docker build --build-context contracts=contracts/openapi/dist -t scan/api backend
+          - name: web
+            build: docker build -f infra/deploy/nginx/Dockerfile -t scan/web frontend
+          - name: keycloak
+            build: docker build -t scan/keycloak infra/keycloak
+          - name: postgres
+            build: docker build -t scan/postgres infra/compose/postgres
+            # gosu, from the official postgres image, is built with an old Go; its Go standard
+            # library advisories (TLS, URL and HTTP parsing) aren't reachable from gosu, which only
+            # drops root to the postgres user at start-up and does no networking. Fixed when the
+            # official image rebuilds gosu. Local and CI only: production is Amazon RDS (D30).
+            skip: --skip-files usr/local/bin/gosu
+          - name: imaging-ai
+            build: docker build -f infra/imaging-ai/Dockerfile -t scan/imaging-ai .
+    env:
+      TRIVY_VERSION: 0.76.2
+      TRIVY_SHA256: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf  # Linux-64bit
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Trivy (checksum-verified)
+        run: |
+          archive="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/$archive"
+          echo "${TRIVY_SHA256}  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" trivy
+
+      - name: Build ${{ matrix.name }}
+        env:
+          BUILD: ${{ matrix.build }}
+        run: bash -c "$BUILD"
+
+      - name: Scan ${{ matrix.name }} (fails on fixable HIGH and CRITICAL)
+        env:
+          IMAGE: scan/${{ matrix.name }}
+          SKIP: ${{ matrix.skip }}
+        run: |
+          # shellcheck disable=SC2086  # SKIP is empty or one flag and its path
+          "$RUNNER_TEMP/trivy" image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
+            --exit-code 1 --ignorefile .trivyignore --no-progress $SKIP "$IMAGE"
+
+      - name: List unfixed HIGH and CRITICAL (not failed)
+        if: always()
+        env:
+          IMAGE: scan/${{ matrix.name }}
+          SKIP: ${{ matrix.skip }}
+        run: |
+          # shellcheck disable=SC2086  # as above
+          "$RUNNER_TEMP/trivy" image --scanners vuln --severity HIGH,CRITICAL --exit-code 0 \
+            --ignorefile .trivyignore --no-progress --skip-db-update $SKIP "$IMAGE"

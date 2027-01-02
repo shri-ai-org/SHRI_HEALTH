@@ -6,7 +6,7 @@
 #   Temurin:   <jre>.tar.gz.sig,         key 3B04 D753 C905 0D9A 5D34 3F39 843C 48A5 65F8 F04B
 # Upgrades follow the 7-day rule and come through a reviewed PR with new checksums.
 
-ARG DEBIAN_IMAGE=debian:trixie-20261005-slim@sha256:a29215f6a35e51e22adffa17f89e9d2ef06214e64a2bad10d765c46aea49f11f
+ARG DEBIAN_IMAGE=debian:trixie-20261218-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 
 FROM ${DEBIAN_IMAGE} AS fetch
 ARG KEYCLOAK_VERSION=26.8.1
