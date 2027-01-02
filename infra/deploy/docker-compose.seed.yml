@@ -1,0 +1,8 @@
+# The demo data load only: deploy.sh adds this file to its two seed steps (`up` on a demo host and
+# `reset`, `python -m app.db.seed` in a one-off `api` container). That one-off container gets 2 GB
+# instead of the API's 1 GB: the load reads the imaging cases into memory (about 1.2 GB with 21
+# cases, 2 Jan) and dep has no swap, so at 1 GB it was stopped mid-reset. The running API keeps
+# its own 1 GB (docker-compose.deploy.yml); nothing else uses this file.
+services:
+  api:
+    mem_limit: 2g

@@ -679,9 +679,10 @@ demo_reset() {
         DEMO_SKIP_AUTH_CODE="$DEMO_SKIP_AUTH_CODE" sh "$REPO/infra/keycloak/reset-demo-users.sh"
     say "Demo data (python -m app.db.seed demo, as shri_migrator; demo day: ${SHRI_DEMO_DAY:-the day it runs})"
     # The seed refuses staging unless SEED_ALLOW_STAGING=1 (its guard against real data, #159).
+    # docker-compose.seed.yml gives this one-off container 2 GB (the API keeps its 1 GB).
     # This host holds synthetic data only, and the demo never runs in production (checked above).
     MIGRATION_DATABASE_URL="postgresql+psycopg://shri_migrator:${SHRI_MIGRATOR_PASSWORD}@postgres:5432/${POSTGRES_DB}" \
-        $DC run --rm --no-deps -T -e MIGRATION_DATABASE_URL -e SEED_ALLOW_STAGING=1 \
+        $DC -f "$DEPLOY/docker-compose.seed.yml" run --rm --no-deps -T -e MIGRATION_DATABASE_URL -e SEED_ALLOW_STAGING=1 \
         "${DEMO_DAY_ARGS[@]}" "${PREREG_ARGS[@]}" "${SEED_IMAGE_ARGS[@]}" --entrypoint python api -m app.db.seed demo
 }
 
@@ -732,8 +733,9 @@ reset() {
     say "Migrations and the demo data (python -m app.db.seed reset, as shri_migrator; demo day: ${SHRI_DEMO_DAY:-the day it runs})"
     # The reset refuses a database that has tables and, like the seed, staging without
     # SEED_ALLOW_STAGING=1 (#159); this host is a demo host (checked above).
+    # docker-compose.seed.yml gives this one-off container 2 GB (the API keeps its 1 GB).
     MIGRATION_DATABASE_URL="postgresql+psycopg://shri_migrator:${SHRI_MIGRATOR_PASSWORD}@postgres:5432/${POSTGRES_DB}" \
-        $DC run --rm --no-deps -T -e MIGRATION_DATABASE_URL -e SEED_ALLOW_STAGING=1 \
+        $DC -f "$DEPLOY/docker-compose.seed.yml" run --rm --no-deps -T -e MIGRATION_DATABASE_URL -e SEED_ALLOW_STAGING=1 \
         "${DEMO_DAY_ARGS[@]}" "${PREREG_ARGS[@]}" "${SEED_IMAGE_ARGS[@]}" --entrypoint python api -m app.db.seed reset
     load_codes
     say "Demo accounts (Keycloak, fixed IDs)"
