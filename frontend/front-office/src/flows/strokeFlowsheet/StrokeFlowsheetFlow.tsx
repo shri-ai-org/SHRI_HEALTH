@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Activity } from 'lucide-react'
 
 import { FlowSheet } from '../../components/flow/FlowSheet'
+import { LoadFailed } from '../../components/flow/LoadFailed'
 import { AckCard } from '../../components/flow/AckCard'
 import { Button } from '../../components/ui/Button'
 import { Alert } from '../../components/ui/Alert'
@@ -28,6 +29,7 @@ export function StrokeFlowsheetFlow({ params, onClose, definitions = FLOWSHEET_D
   const [visit, setVisit] = useState<{ encounterId: string; skewMs: number }>()
   const encounterId = visit?.encounterId
   const [loadError, setLoadError] = useState<string>()
+  const [loadTry, setLoadTry] = useState(0)
   const [kind, setKind] = useState<FlowsheetKind>(definitions[0]!.kind)
   const [answers, setAnswers] = useState<Record<string, Answer>>({})
   const [untestable, setUntestable] = useState<Record<string, boolean>>({})
@@ -59,7 +61,7 @@ export function StrokeFlowsheetFlow({ params, onClose, definitions = FLOWSHEET_D
     return () => {
       live = false
     }
-  }, [params.appointment, params.encounter, mayRecord])
+  }, [params.appointment, params.encounter, mayRecord, loadTry])
 
   function switchTo(next: FlowsheetKind) {
     setKind(next)
@@ -125,7 +127,7 @@ export function StrokeFlowsheetFlow({ params, onClose, definitions = FLOWSHEET_D
       {!mayRecord ? (
         <Alert tone="warning">Only a medical assistant or a nurse records the stroke flowsheet here.</Alert>
       ) : loadError ? (
-        <Alert tone="critical">{loadError}</Alert>
+        <LoadFailed message={loadError} onRetry={() => { setLoadError(undefined); setLoadTry((n) => n + 1) }} />
       ) : reviewing ? (
         <section aria-label={`Review ${def.title}`} className="flex flex-col gap-3">
           <h3 className={SECTION}>Check before saving</h3>

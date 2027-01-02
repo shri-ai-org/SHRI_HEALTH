@@ -9,6 +9,7 @@ import { Card, CardBody } from '../components/ui/Card'
 import { Button } from '../components/ui/Button'
 import { EmptyState } from '../components/ui/EmptyState'
 import { PatientHeader } from '../components/patient/PatientHeader'
+import { LoadFailed } from '../components/flow/LoadFailed'
 import { PatientTimeline } from '../components/patient/PatientTimeline'
 import { PatientBillingCard } from '../components/patient/PatientBillingCard'
 import { CurrentAdmissionCard } from '../components/patient/CurrentAdmissionCard'
@@ -48,6 +49,9 @@ export function PatientProfilePage() {
   // Its read on a cold open: loading, refused for a restricted chart (D107 leaves the desk only
   // check-in, check-out and declining a follow-up), or failed.
   const [readState, setReadState] = useState<{ uhid: string; state: 'loading' | 'restricted' | 'failed' | 'done'; message?: string } | null>(null)
+  // A failed read of the bookings is said as such, never shown as a patient with no visits.
+  const [historyError, setHistoryError] = useState<string | null>(null)
+  const [historyTry, setHistoryTry] = useState(0)
   useEffect(() => {
     if (uhid && isApiPatientId(uhid)) {
       setReadState({ uhid, state: 'loading' })
@@ -60,10 +64,18 @@ export function PatientProfilePage() {
               : { uhid, state: err instanceof ApiError && err.status === 404 ? 'done' : 'failed', message: problemMessage(err) },
           ),
         )
-      // Its bookings too: the Visit History, from listPatientAppointments.
-      void loadPatientAppointments(uhid).catch(() => undefined)
     }
   }, [uhid])
+  // Its bookings too: the Visit History, from listPatientAppointments.
+  useEffect(() => {
+    if (!uhid || !isApiPatientId(uhid)) return
+    let live = true
+    setHistoryError(null)
+    void loadPatientAppointments(uhid).catch((err: unknown) => live && setHistoryError(problemMessage(err)))
+    return () => {
+      live = false
+    }
+  }, [uhid, historyTry])
   useCountPatientOpen(patient?.patientId)
   const header = useStoreValue(getPatientHeader, uhid ?? '', now)
   const timeline = useStoreValue(getPatientTimeline, uhid ?? '')
@@ -158,6 +170,9 @@ export function PatientProfilePage() {
         <div className={cn('mt-4 grid grid-cols-1 items-start gap-6 sm:mt-5', twoColumns && 'xl:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]')}>
           <motion.div layout transition={{ duration: 0.28, ease: 'easeOut' }} className={cn('flex min-w-0 flex-col gap-6', !twoColumns && 'mx-auto w-full max-w-4xl')}>
             {header.admission ? <CurrentAdmissionCard admission={header.admission} now={now} /> : null}
+            {historyError ? (
+              <LoadFailed what="This patient's bookings" message={historyError} onRetry={() => setHistoryTry((n) => n + 1)} />
+            ) : null}
             <PatientTimeline
               timeline={timeline}
               today={today}

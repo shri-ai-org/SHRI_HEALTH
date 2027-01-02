@@ -45,7 +45,8 @@ import type {
   PatientCreateMaritalStatus,
   RelatedPersonCreate,
 } from '../../src/api/generated/model'
-import { ApiError, newIdempotencyKey } from './client'
+import { ApiError, keepsKey, newIdempotencyKey } from './client'
+import { fieldKey } from '../../src/design-system/problem/problem'
 
 // ---- The form: the Angular form groups, control for control ---------------------------------
 
@@ -607,6 +608,61 @@ export function newSubmission(): Submission {
   }
 }
 
+/** A final refusal needs a new key: under the old one the corrected form would be refused too. */
+function afterFailure(submission: Submission, step: keyof Submission['keys'], error: unknown): Submission {
+  return keepsKey(error) ? submission : { ...submission, keys: { ...submission.keys, [step]: newIdempotencyKey() } }
+}
+
+/** A form control the server refused: its page, its `group.key`, and the words under it. */
+export interface RefusedField {
+  page: number
+  field: string
+  message: string
+}
+
+const REFUSED_FIELDS: Record<keyof Submission['keys'], Record<string, Omit<RefusedField, 'message'> & { message?: string }>> = {
+  patient: {
+    '/name/given': { page: 0, field: 'basicInfo.firstName' },
+    '/name/family': { page: 0, field: 'basicInfo.lastName' },
+    '/birthDate': { page: 0, field: 'basicInfo.date', message: 'Check the date of birth' },
+    '/phones': { page: 0, field: 'basicInfo.phoneNo', message: 'Check the phone number' },
+    '/emails': { page: 0, field: 'basicInfo.email', message: 'Check the email address' },
+    '/address': { page: 0, field: 'basicInfo.address', message: 'Check the address' },
+    '/address/city': { page: 0, field: 'basicInfo.city', message: 'Check the city' },
+    '/address/state': { page: 0, field: 'basicInfo.state', message: 'Check the state' },
+    '/address/postalCode': { page: 0, field: 'basicInfo.zip', message: 'Check the ZIP code' },
+    '/homeFacilityId': { page: 1, field: 'choicesForm.homeFacility', message: 'Choose another home facility' },
+  },
+  contact: {
+    '/name/given': { page: 0, field: 'basicInfo.relationFirstname' },
+    '/name/family': { page: 0, field: 'basicInfo.relationLastname' },
+    '/phones': { page: 0, field: 'basicInfo.relationPhoneno', message: 'Check the phone number' },
+    '/emails': { page: 0, field: 'basicInfo.relationEmail', message: 'Check the email address' },
+  },
+  coverage: {
+    '/payerId': { page: 1, field: 'choicesForm.insuranceCompany', message: 'Choose another insurance company' },
+    '/memberId': { page: 1, field: 'choicesForm.policyNumber', message: 'Check the policy number' },
+    '/groupNumber': { page: 1, field: 'choicesForm.groupNumber', message: 'Check the group number' },
+    '/relationshipToSubscriber': { page: 1, field: 'choicesForm.relationship', message: 'Check the relationship' },
+  },
+}
+
+/** The controls the server named in its refusal of a step; empty when it named none on this form. */
+export function refusedFields(step: keyof Submission['keys'], error: unknown): RefusedField[] {
+  if (!(error instanceof ApiError)) return []
+  const known = REFUSED_FIELDS[step]
+  const out: RefusedField[] = []
+  for (const e of error.problem.errors ?? []) {
+    const pointer = fieldKey(e)
+    const key = Object.keys(known)
+      .filter((k) => pointer === k || pointer.startsWith(`${k}/`))
+      .sort((a, b) => b.length - a.length)[0]
+    const hit = key ? known[key] : undefined
+    if (hit && !out.some((f) => f.field === hit.field)) out.push({ page: hit.page, field: hit.field, message: hit.message ?? 'Check this field' })
+  }
+  return out
+}
+
 export type SubmitResult =
   | { kind: 'done'; submission: Submission }
   | { kind: 'duplicate'; candidateIds: string[]; submission: Submission }
@@ -632,7 +688,7 @@ export async function submitRegistration(
         // A new key for the next attempt: the body will differ once the desk decides.
         return { kind: 'duplicate', candidateIds: candidateIdsOf(error.problem), submission: { ...submission, keys: { ...submission.keys, patient: newIdempotencyKey() } } }
       }
-      return { kind: 'failed', step: 'patient', error, submission }
+      return { kind: 'failed', step: 'patient', error, submission: afterFailure(submission, 'patient', error) }
     }
   }
   const patientId = submission.patientId
@@ -641,7 +697,7 @@ export async function submitRegistration(
       await apiAddRelatedPerson(patientId, toEmergencyContact(form), { 'Idempotency-Key': submission.keys.contact })
       submission.contactDone = true
     } catch (error) {
-      return { kind: 'failed', step: 'contact', error, submission }
+      return { kind: 'failed', step: 'contact', error, submission: afterFailure(submission, 'contact', error) }
     }
   }
   const coverage = toCoverage(form)
@@ -650,7 +706,7 @@ export async function submitRegistration(
       await apiAddCoverage(patientId, coverage, { 'Idempotency-Key': submission.keys.coverage })
       submission.coverageDone = true
     } catch (error) {
-      return { kind: 'failed', step: 'coverage', error, submission }
+      return { kind: 'failed', step: 'coverage', error, submission: afterFailure(submission, 'coverage', error) }
     }
   }
   return { kind: 'done', submission }

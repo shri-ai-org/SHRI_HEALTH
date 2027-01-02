@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { CalendarPlus, FileText, LogOut, XCircle } from 'lucide-react'
 import { FlowSheet } from '../../components/flow/FlowSheet'
+import { LoadFailed } from '../../components/flow/LoadFailed'
 import { ScheduleFlow } from '../schedule/ScheduleFlow'
 import { AckCard } from '../../components/flow/AckCard'
 import { Quadrant, StepRail, SummaryItem, Waiting } from '../../components/flow/Quadrant'
@@ -28,7 +29,7 @@ import {
   markRevisitBooked,
 } from '../../../shri-health/checkout'
 import type { DeskFollowUp } from '../../../shri-health/checkout'
-import { newIdempotencyKey } from '../../../shri-health/client'
+import { keepsKey, newIdempotencyKey } from '../../../shri-health/client'
 
 const FOLLOW_UP_STATUS: Record<DeskFollowUp['status'], string> = {
   open: 'Requested by the doctor',
@@ -81,7 +82,8 @@ export function CheckOutFlow({ params, onClose }: FlowProps) {
   const [booking, setBooking] = useState(false)
   // One key per attempt, reused only to retry the very same request.
   const [declineKey, setDeclineKey] = useState(newIdempotencyKey)
-  const [checkOutKey] = useState(newIdempotencyKey)
+  const [checkOutKey, setCheckOutKey] = useState(newIdempotencyKey)
+  const [loadTry, setLoadTry] = useState(0)
   const followUpProvider = useStoreValue(getProviderById, followUp?.providerId ?? '')
   const revisit = useStoreValue(getAppointmentById, followUp?.bookedAppointmentId ?? '')
 
@@ -99,7 +101,7 @@ export function CheckOutFlow({ params, onClose }: FlowProps) {
     return () => {
       live = false
     }
-  }, [appointmentId, providerId])
+  }, [appointmentId, providerId, loadTry])
 
   const subtitle = patient ? `${patient.name} · ${patient.uhid}` : 'Visit'
   const sheet = (body: ReactNode, footer?: ReactNode) => (
@@ -109,7 +111,7 @@ export function CheckOutFlow({ params, onClose }: FlowProps) {
   )
 
   if (!appointment || !patient || !provider) return sheet(<Alert tone="warning">That visit no longer exists.</Alert>)
-  if (loadError) return sheet(<Alert tone="critical" live>The visit could not be loaded. {loadError}</Alert>)
+  if (loadError) return sheet(<LoadFailed message={loadError} onRetry={() => { setLoadError(null); setLoadTry((n) => n + 1) }} />)
   if (!loaded) return sheet(<Waiting>Loading the visit…</Waiting>)
 
   // The revisit: care-entry's own Schedule Appointment, for this patient and the follow-up's doctor,
@@ -162,6 +164,7 @@ export function CheckOutFlow({ params, onClose }: FlowProps) {
       setDeclining(false)
       setDeclineKey(newIdempotencyKey())
     } catch (e) {
+      if (!keepsKey(e)) setDeclineKey(newIdempotencyKey())
       setFollowUpError(e instanceof Error ? e.message : String(e))
     } finally {
       setBusy(null)
@@ -194,6 +197,8 @@ export function CheckOutFlow({ params, onClose }: FlowProps) {
       await checkOut(appointmentId, providerId, checkOutKey)
       setDone(true)
     } catch (e) {
+      // Once the follow-up is settled, checking out again is a new request.
+      if (!keepsKey(e)) setCheckOutKey(newIdempotencyKey())
       if (e instanceof DeskRefusal && e.pointer === '/followUp') {
         setFollowUpError(e.message)
         document.getElementById('checkout-follow-up')?.scrollIntoView({ behavior: 'smooth', block: 'start' })

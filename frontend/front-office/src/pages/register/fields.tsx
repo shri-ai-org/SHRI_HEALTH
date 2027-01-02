@@ -153,6 +153,7 @@ export function SelectField({
   label,
   required,
   error,
+  hint,
   value,
   onChange,
   onBlur,
@@ -176,7 +177,7 @@ export function SelectField({
         onChange={(event) => onChange(event.target.value)}
         onBlur={onBlur}
         aria-invalid={Boolean(error)}
-        aria-describedby={error ? `${id}-error` : undefined}
+        aria-describedby={error ? `${id}-error` : hint ? `${id}-hint` : undefined}
         className={cn(inputClass, error && errorClass)}
       >
         <option value="">{placeholder ?? ''}</option>
@@ -189,7 +190,7 @@ export function SelectField({
           )
         })}
       </select>
-      <Message id={id} error={error} />
+      <Message id={id} error={error} hint={hint} />
     </div>
   )
 }
