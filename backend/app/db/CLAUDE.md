@@ -235,7 +235,10 @@ the contract's limit, checked by the helper; the column allows 64) and
 reader is not one of the clinic's practitioners), stored trimmed, both optional, never blank
 (`InvalidInput` at the contract's field; `ck_diagnostic_report_*_text`). Written when the report
 is recorded; once it is final the final-result guard keeps them, until it is amended or
-corrected. Neither is served on `/fhir` yet.
+corrected. Neither is served on `/fhir` yet. The demo seed fills both on every report it
+writes (`seed/reports.py`'s `SeedFhirStore`): an invented accession number (`LAB` or `RAD`, the
+clinic's day, six digits from the report's fixed ID) and, on an imaging report, one of four
+invented radiologists (D112).
 
 `record_medication` (D28; demo step 7): a medication the patient already takes, on the list. A
 MedicationRequest with intent `plan`, `reportedBoolean` true and the patient as requester (the

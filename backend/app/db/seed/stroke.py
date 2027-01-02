@@ -87,6 +87,7 @@ from app.db.seed.history import (
     rx,
 )
 from app.db.seed.images import ManifestMismatch, SeedFiles, SeedImage, manifest, seed_files
+from app.db.seed.reports import SeedFhirStore
 from app.db.seed.results import RADIOLOGY, RESULT_ORG
 from app.db.seed.starter import sid
 from app.modules.files.storage import store_generated
@@ -989,7 +990,7 @@ async def load_stroke(engine: AsyncEngine, files: SeedFiles | None = None,
         if not has_report_for(i):
             raise ManifestMismatch(f"{i.file}: no imaging report of patient {i.patient} with "
                                    f"LOINC {i.study_loinc} on {i.study_date}")
-    store, written = fs.SqlFhirStore(), 0
+    store, written = SeedFhirStore(), 0
     async with AsyncSession(engine, expire_on_commit=False) as db, db.begin():
         db.info[TENANT_ID_INFO_KEY] = CLINIC_A
         await db.execute(text("SET LOCAL search_path = clinical, admin, audit, public"))

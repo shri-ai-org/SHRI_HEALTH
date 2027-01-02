@@ -134,6 +134,7 @@ from app.db.seed.history import (
     rx,
     sct,
 )
+from app.db.seed.reports import SeedFhirStore
 from app.db.seed.starter import sid
 from app.db.seed.stroke import (
     ACETAMINOPHEN_500,
@@ -1293,7 +1294,7 @@ async def load_breast_stroke(engine: AsyncEngine, now: dt.datetime | None = None
     wrote."""
     now = now or dt.datetime.now(dt.UTC)
     anchor = anchor or cohort.demo_day()
-    store, written = fs.SqlFhirStore(), 0
+    store, written = SeedFhirStore(), 0
     async with AsyncSession(engine, expire_on_commit=False) as db, db.begin():
         db.info[TENANT_ID_INFO_KEY] = CLINIC_A
         await db.execute(text("SET LOCAL search_path = clinical, admin, audit, public"))

@@ -795,10 +795,17 @@ def window_n(day: dt.date, patient: int) -> int:
     return int(day.strftime("%Y%m%d")) * 100 + patient
 
 
+#: James Wilson (``patient2`` in the portal) keeps only his visit on the demo day, with no copies
+#: on the days after it: at most one upcoming visit, under the portal's limit of 2, so booking and
+#: moving a visit online can be shown (Minalini and Vimal on #85, 2 Jan).
+BOOKS_ONLINE = 4
+
+
 def book_window(db: Session, now: dt.datetime | None = None) -> int:
     """Each listed patient's visit (``TODAYS_VISITS``) on each of the 13 working days after the
     demo day (``window_days``): a booked copy of the demo day's (same type, provider, room and
-    reason) at the same clock time in San Jose. The demo day's own visits are unchanged. Runs after
+    reason) at the same clock time in San Jose, except James Wilson's (``BOOKS_ONLINE``). The
+    demo day's own visits are unchanged. Runs after
     every other layer, so a copy that would overlap a visit its provider or patient already has
     (pack 2's revisits, the stroke patients' bookings, a rehearsal's) is left out instead of
     failing the reset. A copy already booked is kept, and none starts before ``now``. Returns
@@ -813,7 +820,7 @@ def book_window(db: Session, now: dt.datetime | None = None) -> int:
     for n in VISIT_ORDER:
         first = db.get(M["appointment"], sid(APPOINTMENT, n))
         p = booked[n]
-        if first is None or p.visit is None:
+        if first is None or p.visit is None or n == BOOKS_ONLINE:
             continue
         local = first.start.astimezone(CLINIC_ZONE)
         for day in window_days(local.date()):
