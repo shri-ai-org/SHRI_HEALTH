@@ -594,17 +594,24 @@ DEMO_USERS = (
     (5, "demo.rn", "d8a2e2bc-cd5f-4f30-9869-91c0089c4918", "Olivia Bradley", "RN", None),
     (6, "demo.app", "06d3f1e1-3f3e-4c07-93a3-79c73a1579bf", "Maya Sullivan", "APP", 4),
 )
-#: The patient realm's demo account, and the demo patient whose chart it opens (the visit).
+#: The patient realm's demo account, and the demo patient whose chart it opens (the visit), with
+#: its short sign-in name (D147: a username or the email, each with the password; Vimal's names
+#: of 31 Dec, as the realm script gives them).
 DEMO_PATIENT_SUBJECT = "8e477695-3ea5-4082-8765-2b8edee9123c"
 DEMO_PORTAL_PATIENT = 1
+DEMO_PORTAL_USERNAME = "patient4"
 #: Three more portal accounts, active with no invitation (Vimal, 11 Nov): (account n, patient n,
-#: patient realm username, Keycloak user ID). The IDs are fixed and fictional, UUIDv5 of the
-#: username under PORTAL_NAMESPACE, posted on #85 for the realm script.
+#: patient realm username, Keycloak user ID). The IDs are fixed and fictional: UUIDv5, under
+#: PORTAL_NAMESPACE, of the email-style usernames they were first posted with on #85
+#: (``POSTED_AS``). D147 gives the accounts short sign-in names; the IDs never change, so the
+#: portal accounts stay linked.
 PORTAL_NAMESPACE = uuid.uuid5(uuid.NAMESPACE_URL,
                               "https://company-domain.invalid/shri-health/demo/portal")
-PORTAL_USERS = ((2, 3, "linda.thompson", "0c68d15e-31b0-5304-a9cd-45249750cd9f"),
-                (3, 4, "james.wilson", "feaa8ff7-9d2e-5daf-b8e3-f3cc17cf4884"),
-                (4, 7, "maria.gonzalez", "34cc0a76-1f26-52fd-b018-999c7099a876"))
+PORTAL_USERS = ((2, 3, "patient1", "0c68d15e-31b0-5304-a9cd-45249750cd9f"),
+                (3, 4, "patient2", "feaa8ff7-9d2e-5daf-b8e3-f3cc17cf4884"),
+                (4, 7, "patient3", "34cc0a76-1f26-52fd-b018-999c7099a876"))
+POSTED_AS = {"patient1": "linda.thompson", "patient2": "james.wilson",
+             "patient3": "maria.gonzalez"}
 
 
 def _demo_users(db: Session) -> None:
