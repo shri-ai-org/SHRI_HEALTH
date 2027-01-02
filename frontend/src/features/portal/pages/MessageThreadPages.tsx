@@ -1,10 +1,12 @@
 import { ChevronRight, Inbox, PenLine, Reply } from 'lucide-react'
-import { useRef, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import type { PortalMessage, PortalMessageThread, PortalMessageThreadSummary } from '../../../api/generated/model'
-import { Alert, Badge, Button, Field, problemCopy, TextInput } from '../../../design-system'
+import { Alert, Badge, Button, Field, TextInput } from '../../../design-system'
 import { cn } from '../../../design-system/lib/cn'
 import { usePortalApi } from '../api/portalApi'
 import { toProblem, useResource } from '../api/useResource'
+import { FailureAlert } from '../FailureAlert'
+import { failureText, fieldIssues, focusField, RequestKey, type FieldMap } from '../failures'
 import { useClinicTimeZone } from '../clinicZone'
 import { portalRedesignOn } from '../features'
 import { ActionBar, FormSection } from '../redesign/formKit'
@@ -152,7 +154,7 @@ export function MessageThreadPage({ threadId }: { threadId: string }) {
 
 function ReplyForm({ thread, onReplied, onClosed }: { thread: PortalMessageThread; onReplied: (t: PortalMessageThread) => void; onClosed: () => void }) {
   const api = usePortalApi()
-  const key = useRef<string | null>(null)
+  const [key] = useState(() => new RequestKey())
   const [body, setBody] = useState('')
   const [error, setError] = useState<string | undefined>()
   const [failure, setFailure] = useState<string | null>(null)
@@ -167,18 +169,20 @@ function ReplyForm({ thread, onReplied, onClosed }: { thread: PortalMessageThrea
     setError(undefined)
     setFailure(null)
     setBusy(true)
-    key.current ??= crypto.randomUUID()
     try {
-      const next = await api.replyToMessageThread(thread.id, body.trim(), key.current)
-      key.current = null
+      const next = await api.replyToMessageThread(thread.id, body.trim(), key.for(body.trim()))
+      key.settle()
       setBody('')
       onReplied(next)
     } catch (err) {
       const p = toProblem(err)
-      if (p.code === 'invalid-state-transition') {
-        key.current = null
-        onClosed()
-      } else setFailure(problemCopy(p).message)
+      key.settle(p)
+      const [field] = fieldIssues(p, { '/body': { fieldId: 'msg-reply', message: { 'too-long': `Shorten your reply to ${BODY_MAX} characters or fewer` } } })
+      if (p.code === 'invalid-state-transition') onClosed()
+      else if (field) {
+        setError(field.message)
+        focusField(field.fieldId)
+      } else setFailure(failureText(p))
     } finally {
       setBusy(false)
     }
@@ -186,7 +190,7 @@ function ReplyForm({ thread, onReplied, onClosed }: { thread: PortalMessageThrea
 
   return (
     <form noValidate onSubmit={send} className="space-y-3 rounded-2xl border border-(--accent-line) bg-surface-1 p-4 shadow-card sm:p-5">
-      {failure ? <Alert tone="critical" title="Reply not sent">{failure} Your reply is still here.</Alert> : null}
+      {failure ? <FailureAlert title="Reply not sent">{failure} Your reply is still here.</FailureAlert> : null}
       {(() => {
         const field = (
           <Field id="msg-reply" label="Reply" hint={`${body.length} of ${BODY_MAX} characters`} required error={error}>
@@ -217,11 +221,16 @@ function ReplyForm({ thread, onReplied, onClosed }: { thread: PortalMessageThrea
   )
 }
 
+const NEW_MESSAGE_FIELDS: FieldMap = {
+  '/subject': { fieldId: 'nm-subject', message: { 'too-short': 'Write a subject of at least 3 characters', 'too-long': `Shorten the subject to ${SUBJECT_MAX} characters or fewer` } },
+  '/body': { fieldId: 'nm-body', message: { 'too-long': `Shorten your message to ${BODY_MAX} characters or fewer` } },
+}
+
 /** Starts a thread with the practice: a subject and the message; it opens the new thread. */
 export function NewMessagePage() {
   const api = usePortalApi()
   const { navigate } = useRouter()
-  const key = useRef<string | null>(null)
+  const [key] = useState(() => new RequestKey())
   const [subject, setSubject] = useState('')
   const [body, setBody] = useState('')
   const [errors, setErrors] = useState<Array<{ fieldId: string; message: string }>>([])
@@ -238,12 +247,17 @@ export function NewMessagePage() {
     if (found.length) return
     setBusy(true)
     setFailure(null)
-    key.current ??= crypto.randomUUID()
+    const message = { subject: subject.trim(), body: body.trim() }
     try {
-      const thread = await api.createMessage({ subject: subject.trim(), body: body.trim() }, key.current)
+      const thread = await api.createMessage(message, key.for(message))
       navigate(`/messages/${thread.id}`)
     } catch (error) {
-      setFailure(problemCopy(toProblem(error)).message)
+      const p = toProblem(error)
+      key.settle(p)
+      const named = fieldIssues(p, NEW_MESSAGE_FIELDS)
+      setErrors(named)
+      if (named[0]) focusField(named[0].fieldId)
+      else setFailure(failureText(p))
     } finally {
       setBusy(false)
     }
@@ -256,7 +270,7 @@ export function NewMessagePage() {
         <Alert tone="warning" title="Not for emergencies">For a medical emergency, call 911. For urgent symptoms, call the clinic.</Alert>
         <form noValidate onSubmit={send} className="space-y-4 rounded-2xl border border-(--accent-line) bg-surface-1 p-4 shadow-card sm:p-5">
           <ErrorSummary errors={errors} />
-          {failure ? <Alert tone="critical" title="Message not sent">{failure} Your message is still here.</Alert> : null}
+          {failure ? <FailureAlert title="Message not sent">{failure} Your message is still here.</FailureAlert> : null}
           {(() => {
             const fields = (
               <>

@@ -57,7 +57,9 @@ export function outcomeText(outcome: Exclude<RequestOutcome, { kind: 'done' }>):
     case 'rate-limited':
       return { tone: 'warning', text: 'Too many requests. Wait a few minutes, then try again.', reload: false }
     case 'error':
-      return { tone: 'critical', text: "We couldn't send your request. Check your connection, then try again.", reload: false }
+      return { tone: 'critical', text: "Something went wrong on our side, so your request wasn't sent. Try again in a few minutes, or call your clinic.", reload: false }
+    case 'offline':
+      return { tone: 'critical', text: "We couldn't send your request. Check your internet connection, then try again.", reload: false }
   }
 }
 
@@ -119,7 +121,8 @@ export function RefillControl({
       onChanged()
     } else {
       const shownText = outcomeText(outcome)
-      if (outcome.kind === 'refused') key.current = null
+      // The server keeps a final refusal for this key, so the next try is a new request.
+      if (!['error', 'offline', 'rate-limited'].includes(outcome.kind)) key.current = null
       if (outcome.kind === 'refused' && outcome.reason === 'not-refillable') setRefused(new Set([med.id]))
       setMessage({ tone: shownText.tone, text: shownText.text })
       if (shownText.reload) onChanged()

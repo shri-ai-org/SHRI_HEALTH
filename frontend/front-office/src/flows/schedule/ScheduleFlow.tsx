@@ -23,7 +23,7 @@ import {
 } from '../../domain/selectors'
 import { bookAppointment, rebookUnpaidAppointment } from '../../domain/actions'
 import { bookableTypesFor, bookOnServer, isServerProvider, loadSchedule } from '../../../shri-health/scheduling'
-import { ApiError, REAL_API, newIdempotencyKey, problemMessage } from '../../../shri-health/client'
+import { ApiError, REAL_API, keepsKey, newIdempotencyKey, problemMessage, timeRefused } from '../../../shri-health/client'
 import { formatMoney, sumItems } from '../../utils/billing'
 import { dayWithDate, relativeDayLabel } from '../../utils/dates'
 import { modesFor } from '../../utils/appointment'
@@ -336,8 +336,8 @@ function AppointmentFlow({ params, onClose, onBooked, followUpOfEncounterId, fol
     } catch (err) {
       setError(problemMessage(err))
       // A time taken a moment ago: refresh the times and reopen them so another can be picked.
-      if (err instanceof ApiError && err.status === 409) {
-        attempt.current = null
+      if (!keepsKey(err)) attempt.current = null
+      if ((err instanceof ApiError && err.status === 409) || timeRefused(err)) {
         setSlot(null)
         void loadSchedule(today, SERVER_DAYS).catch(() => undefined)
       }

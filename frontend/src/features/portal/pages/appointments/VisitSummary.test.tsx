@@ -127,7 +127,7 @@ describe('The visit summary with the real API', () => {
     )
     await user.click(await screen.findByRole('button', { name: 'Open visit summary' }))
     expect(await screen.findByText("Couldn't open the visit summary")).toBeInTheDocument()
-    expect(screen.getByText(/couldn't find this record/i)).toBeInTheDocument()
+    expect(screen.getByText(/couldn't find this/i)).toBeInTheDocument()
     expect(screen.queryByText("This summary can't be downloaded yet")).toBeNull()
     expect(reads).toBe(2)
   })

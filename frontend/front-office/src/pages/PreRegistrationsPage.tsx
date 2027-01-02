@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { PreRegistration } from '../../../src/api/generated/model'
 import { useOptionalSession } from '../../../src/api/session'
 import { requestTime } from '../../shri-health/admin/passwordResets'
+import { problemMessage } from '../../shri-health/client'
 import {
   accept,
   acceptErrors,
@@ -186,7 +187,7 @@ function AcceptPanel({
       setTried(false)
     } else if (out.kind === 'denied') setProblem("Your role can't accept pre-registrations.")
     else if (out.kind === 'gone') setProblem('Someone else already handled this pre-registration. Close it and reload the list.')
-    else setProblem("Couldn't accept it. Try again.")
+    else setProblem(`Couldn't accept it. ${problemMessage(out.error)}`)
   }
 
   const rejectProblems = rejectErrors(rejectForm)
@@ -200,7 +201,7 @@ function AcceptPanel({
     if (out.kind === 'done') onDone(`${nameOf(p)}'s pre-registration is rejected. Nothing is sent to them.`)
     else if (out.kind === 'denied') setProblem("Your role can't reject pre-registrations.")
     else if (out.kind === 'gone') setProblem('Someone else already handled this pre-registration. Close it and reload the list.')
-    else setProblem("Couldn't reject it. Try again.")
+    else setProblem(`Couldn't reject it. ${problemMessage(out.error)}`)
   }
 
   if (rejecting)

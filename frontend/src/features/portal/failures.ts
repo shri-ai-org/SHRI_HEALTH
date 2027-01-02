@@ -1,3 +1,4 @@
+import { newIdempotencyKey } from '../../api/client'
 import { fieldErrorMessage, fieldKey, type Problem } from '../../design-system'
 
 /*
@@ -66,12 +67,36 @@ export function keepsKey(problem: Problem): boolean {
   return problem.status === 0 || problem.status >= 500 || problem.status === 429 || problem.code === 'idempotency-request-in-progress'
 }
 
-/** Moves focus to a field and scrolls it to the middle, after the screen has drawn its message. */
+/**
+ * The Idempotency-Key for a form's sends: the same one while the same request is retried, a new one
+ * once the patient changes what they send (a changed body under an old key is refused) or the server
+ * has answered for good.
+ */
+export class RequestKey {
+  private current: { key: string; body: string } | null = null
+
+  for(body: unknown): string {
+    const text = JSON.stringify(body)
+    if (this.current?.body !== text) this.current = { key: newIdempotencyKey(), body: text }
+    return this.current.key
+  }
+
+  /** After a send: kept only when the same request may be sent again. */
+  settle(problem?: Problem): void {
+    if (!problem || !keepsKey(problem)) this.current = null
+  }
+}
+
+/**
+ * Moves focus to a field and scrolls it to the middle. Two frames on: the first may come before the
+ * screen has drawn the message and the error summary has taken focus, as it does for each new list.
+ */
 export function focusField(fieldId: string): void {
-  requestAnimationFrame(() => {
+  const go = () => {
     const el = document.getElementById(fieldId)
     if (!el) return
     el.focus({ preventScroll: true })
     el.scrollIntoView?.({ block: 'center' })
-  })
+  }
+  requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(go)))
 }

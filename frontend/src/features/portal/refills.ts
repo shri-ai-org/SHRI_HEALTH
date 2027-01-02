@@ -63,9 +63,11 @@ export type RequestOutcome =
   | { kind: 'invalid' } // 422
   | { kind: 'rate-limited' } // 429
   | { kind: 'error' }
+  | { kind: 'offline' } // the request never reached the server
 
 export function requestOutcome(err: unknown): Exclude<RequestOutcome, { kind: 'done' }> {
   if (!(err instanceof ApiError)) return { kind: 'error' }
+  if (err.networkError) return { kind: 'offline' }
   switch (err.status) {
     case 403:
       return { kind: 'forbidden' }

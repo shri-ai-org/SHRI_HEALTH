@@ -37,8 +37,8 @@ const known = new Map<string, { encounterId: string | null; version?: string }>(
 /** A field the server named in its refusal, so the sheet can point at its section. */
 export class DeskRefusal extends Error {
   readonly pointer?: '/followUp' | '/status'
-  constructor(message: string, pointer?: '/followUp' | '/status') {
-    super(message)
+  constructor(message: string, pointer?: '/followUp' | '/status', options?: ErrorOptions) {
+    super(message, options)
     this.pointer = pointer
   }
 }
@@ -59,12 +59,12 @@ function fromSummary(f: FollowUpSummary | FollowUpRequest): DeskFollowUp {
 
 function refusal(error: unknown): Error {
   if (error instanceof ApiError) {
-    if (error.problem.code === 'break-glass-required') return new DeskBreakGlass(problemMessage(error))
+    if (error.problem.code === 'break-glass-required') return new DeskBreakGlass(problemMessage(error), { cause: error })
     const pointer = error.problem.errors?.find((e) => e.pointer === '/followUp' || e.pointer === '/status')?.pointer
     if (pointer === '/followUp' || pointer === '/status' || error.status === 409 || error.status === 412) {
-      return new DeskRefusal(problemMessage(error), (pointer as '/followUp' | '/status' | undefined) ?? '/followUp')
+      return new DeskRefusal(problemMessage(error), (pointer as '/followUp' | '/status' | undefined) ?? '/followUp', { cause: error })
     }
-    return new Error(problemMessage(error))
+    return new Error(problemMessage(error), { cause: error })
   }
   return error instanceof Error ? error : new Error(String(error))
 }

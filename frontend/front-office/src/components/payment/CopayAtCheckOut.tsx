@@ -69,6 +69,8 @@ export function CopayAtCheckOut({ patientId, appointmentId, encounterId, onPaid 
       onPaid?.(payment)
     } catch (e) {
       const r = e as CopayRefusal
+      // A refusal the server keeps: the next try is a new request.
+      if (r.status >= 400 && r.status < 500 && r.status !== 429) attempt.current = null
       if (isSecondCopay(r)) setAlready(true)
       setError(r)
     } finally {

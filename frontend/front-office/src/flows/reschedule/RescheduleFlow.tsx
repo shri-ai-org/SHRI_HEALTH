@@ -26,7 +26,7 @@ import {
 } from '../../domain/selectors'
 import { rescheduleAppointment } from '../../domain/actions'
 import { isServerAppointment, loadSchedule, rescheduleOnServer } from '../../../shri-health/scheduling'
-import { ApiError, REAL_API, newIdempotencyKey, problemMessage } from '../../../shri-health/client'
+import { ApiError, REAL_API, keepsKey, newIdempotencyKey, problemMessage, timeRefused } from '../../../shri-health/client'
 import { formatMoney } from '../../utils/billing'
 import { dayWithDate } from '../../utils/dates'
 import { appointmentStatusLabel, modesFor } from '../../utils/appointment'
@@ -205,8 +205,8 @@ export function RescheduleFlow({ params, onClose }: FlowProps) {
     } catch (err) {
       setError(problemMessage(err))
       // A time taken a moment ago: refresh the times and reopen them.
-      if (err instanceof ApiError && err.status === 409) {
-        attempt.current = null
+      if (!keepsKey(err)) attempt.current = null
+      if ((err instanceof ApiError && err.status === 409) || timeRefused(err)) {
         setSlot(null)
         void loadSchedule(today, 14).catch(() => undefined)
       }

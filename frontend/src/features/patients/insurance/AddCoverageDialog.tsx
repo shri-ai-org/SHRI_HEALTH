@@ -1,6 +1,7 @@
 import { Search } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { ApiError, newIdempotencyKey } from '../../../api/client'
+import { keepsKey } from '../../../lib/keepsKey'
 import { addCoverage, listRelatedPersons } from '../../../api/generated/endpoints/patients/patients'
 import { listPayers } from '../../../api/generated/endpoints/practice-setup/practice-setup'
 import type { CoverageCreate, CoverageCreateRelationshipToSubscriber, Payer, RelatedPerson } from '../../../api/generated/model'
@@ -176,6 +177,7 @@ export function AddCoverageDialog({
         onAdded()
       }
     } catch (error) {
+      if (!keepsKey(error)) idempotencyKey.current = null
       if (error instanceof ApiError) setProblem(error.problem)
       else throw error
     } finally {

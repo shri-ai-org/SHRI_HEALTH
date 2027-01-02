@@ -49,6 +49,7 @@ export type JoinRefusal =
   | { kind: 'signed-out' } // the portal session ended
   | { kind: 'not-found' } // no such video visit for this patient
   | { kind: 'offline'; retryInMs: number } // the request never reached the server
+  | { kind: 'not-allowed' } // the account may not join
   | { kind: 'failed' }
 
 export function joinRefusal(error: unknown, now: number = Date.now()): JoinRefusal {
@@ -63,6 +64,7 @@ export function joinRefusal(error: unknown, now: number = Date.now()): JoinRefus
   }
   if (p.status === 401) return { kind: 'signed-out' }
   if (p.status === 404) return { kind: 'not-found' }
+  if (p.status === 403 && p.code !== 'csrf-check-failed') return { kind: 'not-allowed' }
   return { kind: 'failed' }
 }
 
@@ -74,7 +76,8 @@ export const REFUSAL_TEXT: Record<JoinRefusal['kind'], string> = {
   'signed-out': 'You were signed out. Please sign in again to join your visit.',
   'not-found': 'We could not find this video visit. Please check your appointments.',
   offline: 'You seem to be offline. We will keep trying when you are back online.',
-  failed: 'Something went wrong while joining. Please try again.',
+  failed: 'Something went wrong while joining. Try again, or call the clinic.',
+  'not-allowed': "This visit can't be joined online with your account. Please call the clinic.",
 }
 
 /** Whether the waiting room keeps asking after this refusal, and after how long. */

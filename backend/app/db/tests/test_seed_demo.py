@@ -512,6 +512,16 @@ def test_the_portal_accounts_match_the_realm_script_where_it_has_them() -> None:
         pytest.skip("the realm script has none of the seeded portal users yet")
 
 
+def test_the_charts_and_the_patient_accounts_share_one_email_domain() -> None:
+    """Vimal on #85 (2 Jan): a patient's chart and sign-in account keep the same email, so the
+    seed's domain and the realm script's are one; it never says "test" or "example" (D146)."""
+    script = (Path(__file__).resolve().parents[4] / "infra" / "keycloak"
+              / "reset-demo-users.sh").read_text()
+    [domain] = re.findall(r"^PATIENT_EMAIL_DOMAIN=(\S+)$", script, re.MULTILINE)
+    assert domain == starter.EMAIL_DOMAIN == "patients.shri-ai.org"
+    assert not re.search(r"(?i)test|example", starter.EMAIL_DOMAIN)
+
+
 def test_the_seed_uses_the_keycloak_accounts_ids_and_names() -> None:
     """D112: Keycloak's names (#152's reset script) are the source of truth, so a person has
     one name on every screen and in sign-in. No database needed."""

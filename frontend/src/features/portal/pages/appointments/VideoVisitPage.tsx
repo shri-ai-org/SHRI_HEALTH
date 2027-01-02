@@ -74,7 +74,7 @@ function VideoVisit({ appointment: a }: { appointment: PortalAppointment }) {
         You can join from {formatTime(win.opensAt.toISOString(), a.timeZone)}, 10 minutes before the start. This page opens the visit for you then.
       </Waiting>
     )
-  if (state.phase === 'joined') return <CallFrame join={state.join} onLeave={() => setLeft(true)} />
+  if (state.phase === 'joined') return <CallFrame join={state.join} onLeave={() => setLeft(true)} onRetry={retry} />
   if (state.phase === 'stopped')
     return (
       <Alert tone={state.refusal.kind === 'not-found' ? 'warning' : 'critical'} title={REFUSAL_TEXT[state.refusal.kind]}>
@@ -82,6 +82,10 @@ function VideoVisit({ appointment: a }: { appointment: PortalAppointment }) {
           <Button variant="outline" className="mt-3" onClick={retry}>
             Try again
           </Button>
+        ) : state.refusal.kind === 'not-found' ? (
+          <Link to="/appointments" className="inline-flex min-h-11 items-center font-semibold underline underline-offset-2">
+            See your appointments
+          </Link>
         ) : null}
       </Alert>
     )
@@ -114,7 +118,7 @@ function Waiting({ icon, title, live, children }: { icon: ReactNode; title: stri
 }
 
 /** The call, inside the portal. Jitsi's pre-join screen comes first; Leave ends it on this device. */
-function CallFrame({ join, onLeave }: { join: VideoVisitJoin; onLeave: () => void }) {
+function CallFrame({ join, onLeave, onRetry }: { join: VideoVisitJoin; onLeave: () => void; onRetry: () => void }) {
   const host = useRef<HTMLDivElement>(null)
   const [failed, setFailed] = useState('')
   const leaveRef = useRef(onLeave)
@@ -189,7 +193,17 @@ function CallFrame({ join, onLeave }: { join: VideoVisitJoin; onLeave: () => voi
     })
   }
 
-  if (failed) return <Alert tone="critical" title={`${failed} Please try again in a moment.`} />
+  if (failed)
+    return (
+      <Alert tone="critical" title={failed}>
+        Check your internet connection, then try again. If it keeps happening, call the clinic.
+        <div className="mt-3">
+          <Button variant="outline" onClick={onRetry}>
+            Try again
+          </Button>
+        </div>
+      </Alert>
+    )
   return <FullScreen quality={quality} camera={camera} cameraOn={cameraOn} onLeave={onLeave} host={host} />
 }
 
