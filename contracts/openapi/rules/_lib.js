@@ -1,5 +1,5 @@
 'use strict';
-// Shared helpers for the Shri Health Spectral rule functions (CONTRACT_GOVERNANCE §5).
+// Shared helpers for the Shri-AI Health Spectral rule functions (CONTRACT_GOVERNANCE §5).
 // Every function receives the whole document (given: "$") and reports results with JSON paths.
 
 const METHODS = ['get', 'put', 'post', 'patch', 'delete', 'head', 'options', 'trace'];

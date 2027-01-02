@@ -1,4 +1,4 @@
-# Shri Health API — module `ccda`
+# Shri-AI Health API — module `ccda`
 # x-owner: anand  (implements these operations and approves their contract; Vimal approves standards conformance)
 # Scope: C-CDA import and export (`backend/app/modules/ccda/`)
 #

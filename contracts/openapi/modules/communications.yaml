@@ -1,4 +1,4 @@
-# Shri Health API — module `communications`
+# Shri-AI Health API — module `communications`
 # x-owner: minalini  (implements these operations and approves their contract; Vimal approves standards conformance)
 # Scope: Message templates, communication preferences and history (`backend/app/modules/communications/`)
 #

@@ -1,4 +1,4 @@
-# Shri Health API — module `ai`
+# Shri-AI Health API — module `ai`
 # x-owner: vimal  (implements these operations and approves their contract; Vimal approves standards conformance)
 # Scope: Encounter audio, transcriptions, note drafts, chart summaries, AI decisions, AI settings (`backend/app/modules/ai/`)
 # Contract batch 7 (inventory B7), 2026-11-02: rows #107-115, AI-01 and AI-02 only (FRS §3.4). AI-03 and AI-04 are P1 and not

@@ -1,4 +1,4 @@
-# Shri Health API — module `inbox`
+# Shri-AI Health API — module `inbox`
 # x-owner: anand  (implements these operations and approves their contract; Vimal approves standards conformance)
 # Scope: Inbox items and messages (`backend/app/modules/inbox/`)
 # Contract batch 3 (the inbox part of inventory B3), 2026-10-26: rows #214-217 and the new rows #252-255, from the approved
@@ -753,7 +753,7 @@ paths:
       description: 'Creates a `message` or a `task` for one user or one role at a facility (inventory #217; Q1, Q2; Minalini''s
         item). Clinicians ask for appointment changes this way (D67): a task linked to the appointment, for the front-desk
         role. The sender must be able to open the patient and the linked record (D80); a recipient who cannot sees the link
-        but not the record. Raises `inbox.item-assigned`; notifications outside the app say only "You have a new item in Shri
+        but not the record. Raises `inbox.item-assigned`; notifications outside the app say only "You have a new item in Shri-AI
         Health" (D81).'
       tags:
       - inbox
@@ -1770,5 +1770,5 @@ components:
             thread (`GET /portal/me/messages/{threadId}`); false (the default) keeps it among staff. Only replies with `toPatient:
             true` ever reach the portal. True on any other kind is `422` (`/toPatient` `not-allowed-value`); on an item about
             a restricted chart the user may not open it is `403 break-glass-required` (D37). The reply never goes out by email,
-            SMS or push: outside the app the patient gets only "You have a new item in Shri Health" (D81).'
+            SMS or push: outside the app the patient gets only "You have a new item in Shri-AI Health" (D81).'
           x-phi: none

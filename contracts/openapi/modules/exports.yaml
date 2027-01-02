@@ -1,4 +1,4 @@
-# Shri Health API — module `exports`
+# Shri-AI Health API — module `exports`
 # x-owner: anand  (implements these operations and approves their contract; Vimal approves standards conformance)
 # Scope: Permission-controlled exports (`backend/app/modules/exports/`)
 #

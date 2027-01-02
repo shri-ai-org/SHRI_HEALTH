@@ -1,4 +1,4 @@
-# Shri Health API — module `imaging`
+# Shri-AI Health API — module `imaging`
 # x-owner: vimal  (implements these operations and approves their contract; Vimal approves standards conformance)
 # Scope: Imaging studies (DICOM) on the chart, their import, and the DICOMweb proxy the viewer reads (`backend/app/modules/imaging/`)
 # D132 (2026-12-11): the DICOM viewer. OHIF v3 is served under /clinician/viewer/ and reads only this API; Orthanc holds the images on the

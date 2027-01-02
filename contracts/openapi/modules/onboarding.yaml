@@ -1,4 +1,4 @@
-# Shri Health API — module `onboarding`
+# Shri-AI Health API — module `onboarding`
 # x-owner: anand  (implements these operations and approves their contract; Vimal approves standards conformance)
 # Scope: Bulk import for a new clinic (`backend/app/modules/onboarding/`)
 #

@@ -1,4 +1,4 @@
-# Shri Health API — module `platform`
+# Shri-AI Health API — module `platform`
 # x-owner: thulasi  (implements these operations and approves their contract; Vimal approves standards conformance)
 # Scope: Session, current user, users and roles, operations, event stream, audit, break-glass, integration admin, health check, partner callbacks (`backend/app/core/`, `backend/app/integration/`)
 # Batch 1 follow-up (2026-10-24, D52, D53): sign-in and session (#1-6), the event stream (#14) and break-glass (#19), because the

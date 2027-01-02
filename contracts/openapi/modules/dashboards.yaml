@@ -1,4 +1,4 @@
-# Shri Health API — module `dashboards`
+# Shri-AI Health API — module `dashboards`
 # x-owner: minalini  (implements these operations and approves their contract; Vimal approves standards conformance)
 # Scope: Operations dashboard (`backend/app/modules/dashboards/`)
 #

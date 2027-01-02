@@ -16,7 +16,7 @@ export function buildSample() {
   mkdirSync(tmp, { recursive: true });
   const root = YAML.parse(readFileSync(join(ROOT, 'openapi', 'shri-health.yaml'), 'utf8'));
   const sample = YAML.parse(readFileSync(join(ROOT, 'tests', 'lint-fixtures', 'valid', 'sample-module.yaml'), 'utf8'));
-  root.info.title = 'Shri Health API — compliant SAMPLE (not the contract)';
+  root.info.title = 'Shri-AI Health API — compliant SAMPLE (not the contract)';
   root.paths = sample.paths;
   root.components.schemas = { ...root.components.schemas, ...sample.components.schemas };
   const text = YAML.stringify(root, { lineWidth: 0 }).replace(/(\$ref: )["']?components\//g, '$1../../openapi/components/');

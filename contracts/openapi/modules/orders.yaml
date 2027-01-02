@@ -1,4 +1,4 @@
-# Shri Health API — module `orders`
+# Shri-AI Health API — module `orders`
 # x-owner: thulasi  (implements these operations and approves their contract; Vimal approves standards conformance)
 # Scope: Lab compendium, orders, results, unmatched results (`backend/app/modules/orders/`)
 #
