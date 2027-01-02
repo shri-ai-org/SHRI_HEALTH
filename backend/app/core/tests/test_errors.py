@@ -131,6 +131,13 @@ def test_the_prescription_signing_field_codes_are_accepted(pointer: str, code: s
     assert field_error("body", pointer, code) == {"in": "body", "pointer": pointer, "code": code}
 
 
+def test_the_booking_limit_has_its_own_code() -> None:
+    """A portal booking past the upcoming-visit limit says so, apart from a date out of range."""
+    assert field_error("body", "/startAt", "limit-reached") == {
+        "in": "body", "pointer": "/startAt", "code": "limit-reached"}
+    assert field_error("body", "/startAt", "out-of-range")["code"] == "out-of-range"
+
+
 def test_extensions_are_included(make_app: Callable[..., FastAPI]) -> None:
     body = _client(make_app).get("/raise/merged").json()
     assert body["mergedIntoId"] == "m-1"
