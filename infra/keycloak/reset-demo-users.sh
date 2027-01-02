@@ -98,7 +98,8 @@ code_step() {
     steps=$($CURL -K "$auth" "$KC_URL/admin/realms/$1/authentication/flows/$flow/executions" \
         | sed 's/},{/}\n{/g; s/^\[//; s/\]$//')
     step=$(printf '%s\n' "$steps" | grep '"providerId":"auth-otp-form"' | head -1)
-    password=$(printf '%s\n' "$steps" | grep '"providerId":"auth-username-password-form"' \
+    password=$(printf '%s\n' "$steps" \
+        | grep '"providerId":"\(auth-username-password-form\|shri-mobile-number-password-form\)"' \
         | sed -n 's/.*"priority":\([0-9]*\).*/\1/p' | head -1)
     [ -n "$step" ] && [ -n "$password" ] \
         || { echo "$1: no password and one-time code steps in '$2'" >&2; exit 1; }
@@ -192,6 +193,22 @@ sign_in_names() {
     renaming=''
 }
 
+# realm (user-id username email first last mobile)...: D147 (2), each demo patient's account gets
+# the mobile number on its chart (the seed's, as E.164 digits; app/core/tests keeps them equal), so
+# the patient can sign in with it. Core keeps real patients' numbers; these are the demo's. The
+# PUT is the whole account (Keycloak drops attributes a PUT with attributes leaves out), its
+# password and authenticator untouched. The realm's user profile must have mobile_number
+# (sync-client-urls.py, which deploy.sh runs first); a realm without it keeps no number.
+mobile_numbers() {
+    realm=$1; shift
+    while [ "$#" -ge 6 ]; do
+        $CURL -o /dev/null -K "$auth" -X PUT -H "Content-Type: application/json" \
+            -d "{\"username\":\"$2\",\"email\":\"$3\",\"emailVerified\":true,\"firstName\":\"$4\",\"lastName\":\"$5\",\"attributes\":{\"mobile_number\":[\"$6\"]}}" \
+            "$KC_URL/admin/realms/$realm/users/$1"
+        shift 6
+    done
+}
+
 enable() {  # realm (user-id first last)...: a skipped user may have been disabled in the
     # console (D101), and keeps the names it was created with; both are put back here. Keycloak's
     # PUT changes only the fields sent, so the password and the authenticator stay.
@@ -233,10 +250,16 @@ $(user "$JAMES_ID" patient2 "james.wilson@$D" James Wilson),\
 $(user "$MARIA_ID" patient3 "maria.gonzalez@$D" Maria Gonzalez)"
     enable shri-patients "$PATIENT_ID" Hannah Price "$LINDA_ID" Linda Thompson \
         "$JAMES_ID" James Wilson "$MARIA_ID" Maria Gonzalez
+    mobile_numbers shri-patients \
+        "$PATIENT_ID" patient4 "hannah.price@$D" Hannah Price 14085550142 \
+        "$LINDA_ID" patient1 "linda.thompson@$D" Linda Thompson 14085550103 \
+        "$JAMES_ID" patient2 "james.wilson@$D" James Wilson 14085550104 \
+        "$MARIA_ID" patient3 "maria.gonzalez@$D" Maria Gonzalez 14085550107
     code_step shri-patients "shri patient browser forms"
     if [ "${DEMO_SKIP_AUTH_CODE:-}" = 1 ]; then login_events shri-patients; fi
     echo "shri-patients: patient1 Linda Thompson ($LINDA_ID), patient2 James Wilson ($JAMES_ID),"
     echo "  patient3 Maria Gonzalez ($MARIA_ID), patient4 Hannah Price ($PATIENT_ID); each also with the email @$D"
+    echo "  or the mobile number on the chart"
 else
     echo "shri-patients: the realm doesn't exist yet (#148); skipped"
 fi

@@ -13,6 +13,13 @@ imported before the theme existed keeps the stock one. Its display name, shown o
 page, follows realms/<realm>.json the same way (the product name, Shri-AI Health, 29 Dec). Each
 setting changes only when it differs, so running it again changes nothing.
 
+In the patient realm it also turns on the mobile-number sign-in (D147 (2)): the user profile
+becomes realms/shri-patients.json's (with `mobile_number`, which only an administrator, that is
+core, can see or change), and the sign-in form step of SIGN_IN_FORMS becomes our form
+(MOBILE_FORM, infra/keycloak/extensions/mobile-sign-in), in the old step's place. Again only when
+it differs. MOBILE_SIGN_IN=off does the opposite for the form (the profile stays; an older
+Keycloak ignores the attribute): run it before rolling back to a release without the form.
+
 On a demo host only (SHRI_DEMO=true, from deploy.sh), it also points each existing realm's
 outgoing mail (smtpServer) at the demo mail catcher, Mailpit (service `mailpit`, port 1025, inside
 the compose network; no TLS, no authentication), from no-reply@SHRI_HOSTNAME, so no demo mail
@@ -138,10 +145,79 @@ def _sync_realm(token: str, realm: str) -> None:
         print(f"{realm}: SSO idle now {SSO_IDLE_SECONDS} s")
 
 
+#: D147 (2): the patient realm's sign-in forms flow, Keycloak's form and ours.
+PATIENT_REALM = "shri-patients"
+SIGN_IN_FORMS = "shri patient browser forms"
+STOCK_FORM = "auth-username-password-form"
+MOBILE_FORM = "shri-mobile-number-password-form"
+USER_PROFILE = "org.keycloak.userprofile.UserProfileProvider"
+#: MOBILE_SIGN_IN=off puts Keycloak's own form back, before rolling back to a release whose
+#: Keycloak image has no mobile-number form (from the newer checkout: see infra/keycloak/README).
+MOBILE_SIGN_IN = os.environ.get("MOBILE_SIGN_IN", "on") != "off"
+
+
+def _patient_user_profile() -> Any:
+    """The patient realm's user profile as realms/shri-patients.json gives it."""
+    realm = json.loads((Path(__file__).resolve().parent / "realms"
+                        / f"{PATIENT_REALM}.json").read_text())
+    [component] = realm["components"][USER_PROFILE]
+    return json.loads(component["config"]["kc.user.profile.config"][0])
+
+
+def _attributes(profile: Any) -> dict[str, Any]:
+    """A user profile's attributes by name, with Keycloak's default (single-valued) filled in,
+    as Keycloak returns them."""
+    return {a["name"]: {"multivalued": False, **a} for a in profile.get("attributes", [])}
+
+
+def _sync_mobile_sign_in(token: str) -> None:
+    """The mobile-number sign-in on an existing patient realm (idempotent); skipped if the realm
+    doesn't exist yet (its import brings both)."""
+    try:
+        profile = _call(token, "GET", f"{PATIENT_REALM}/users/profile")
+    except urllib.error.HTTPError as err:
+        if err.code == 404:
+            return
+        raise
+    wanted = _patient_user_profile()
+    if _attributes(profile) == _attributes(wanted):
+        print(f"{PATIENT_REALM}: user profile already has mobile_number (admin only)")
+    else:
+        _call(token, "PUT", f"{PATIENT_REALM}/users/profile", wanted)
+        print(f"{PATIENT_REALM}: user profile now has mobile_number (admin only)")
+    if MOBILE_SIGN_IN:
+        if _swap_form(token, STOCK_FORM, MOBILE_FORM):
+            print(f"{PATIENT_REALM}: sign-in now takes a mobile number")
+        else:
+            print(f"{PATIENT_REALM}: sign-in already takes a mobile number")
+    elif _swap_form(token, MOBILE_FORM, STOCK_FORM):
+        print(f"{PATIENT_REALM}: sign-in back to Keycloak's own form (MOBILE_SIGN_IN=off)")
+    else:
+        print(f"{PATIENT_REALM}: sign-in already uses Keycloak's own form (MOBILE_SIGN_IN=off)")
+
+
+def _swap_form(token: str, old: str, new: str) -> bool:
+    """Puts form `new` where form `old` is in SIGN_IN_FORMS; False when `old` isn't there."""
+    flow = f"{PATIENT_REALM}/authentication/flows/{urllib.parse.quote(SIGN_IN_FORMS)}/executions"
+    found = [step for step in _call(token, "GET", flow) if step.get("providerId") == old]
+    if not found:
+        return False
+    [current] = found
+    _call(token, "POST", f"{flow}/execution", {"provider": new})
+    [added] = [step for step in _call(token, "GET", flow) if step.get("providerId") == new]
+    # Keycloak takes a PUT as the whole step: the new one gets the old one's requirement and
+    # place, then the old one goes, so the sign-in never has both forms or neither for long.
+    _call(token, "PUT", flow, {**added, "requirement": current["requirement"],
+                                "priority": current["priority"]})
+    _call(token, "DELETE", f"{PATIENT_REALM}/authentication/executions/{current['id']}")
+    return True
+
+
 def main() -> int:
     token = _token()
     for realm in dict.fromkeys(r for r, *_ in CLIENTS):
         _sync_realm(token, realm)
+    _sync_mobile_sign_in(token)
     for realm, client_id, redirect, post_logout in CLIENTS:
         try:
             found = _call(token, "GET", f"{realm}/clients?clientId={client_id}")

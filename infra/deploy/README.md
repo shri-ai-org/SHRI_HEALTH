@@ -179,6 +179,17 @@ In order:
 
 `deploy.sh check FILE` runs the health check alone; `deploy.sh down FILE` stops the stack and keeps its volumes. After a reboot, run `up` again: it unseals OpenBao.
 
+**Rolling back past the mobile-number sign-in (D147 (2)).** Patient realm changes stay when a release is rolled back. An older Keycloak image has no mobile-number form, so a realm that names it would let no patient sign in. Before checking out the older commit, put Keycloak's own form back from the current checkout, then roll back as usual:
+
+```bash
+set -a; . /etc/shri/deploy.env; set +a   # the same values deploy.sh reads; nothing is printed
+MOBILE_SIGN_IN=off KC_URL="http://127.0.0.1:${SHRI_KC_ADMIN_PORT:-8081}/kc" KC_ADMIN="$KEYCLOAK_ADMIN" \
+  KC_ADMIN_PASSWORD="$KEYCLOAK_ADMIN_PASSWORD" PUBLIC_URL="$SHRI_PUBLIC_URL" \
+  python3 -I infra/keycloak/sync-client-urls.py
+```
+
+The `mobile_number` attribute stays, and an older Keycloak ignores it. The next `up` of a release with the form turns it back on.
+
 ### The health check
 
 Run by `up` and `check`. It passes only if all of these hold:

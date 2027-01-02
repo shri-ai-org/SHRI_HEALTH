@@ -55,13 +55,48 @@ Every run also weakens a copy of the realm file four ways (reset on, code CONDIT
 - `KC_HTTP_HOST=0.0.0.0`: Keycloak 26.8 binds `start-dev` to localhost only, which Nginx couldn't reach.
 - `data/` and `data/import/` are created in the image, so mounting the realm folder doesn't leave `data/` owned by root, where Keycloak couldn't write.
 
+## Patient sign-in with a mobile number (D147 (2))
+
+Patients sign in with their username, their email or **the mobile number on their chart**, each
+with the password. The number goes through our own small extension, `extensions/mobile-sign-in`:
+Keycloak's username and password form, which first looks the number up. There's no third-party
+plugin. The Dockerfile compiles it against the jars of the Keycloak release it already fetches, in
+a build stage with the JDK (the official Eclipse Temurin image, pinned by digest). The final image
+gets only the jar, and no JDK.
+
+| What | How |
+|---|---|
+| Where the number is kept | The account attribute `mobile_number`, as E.164 digits without the `+`. Core copies it from the chart and keeps it current. The user profile shows it to administrators only (`view` and `edit` are `admin`), so the patient can't see or change it in Keycloak |
+| Which numbers match | The same rule as core's `normalize_mobile`: digits only, and a 10-digit number counts as a U.S. one. The image build runs core's cases against it and fails on any mismatch |
+| A number on one account | Signs in to that account with its password. A wrong password counts towards that account's lockout |
+| A number on no account, or on more than one | The same "Invalid username or password." page as a wrong password, after the same work (Keycloak hashes a dummy password). Neither the page nor the time tells whether a number is known |
+| The number is patient data | It is never logged and never in an event. A sign-in event names the account's username, or `<mobile number>` when no single account matches. After a failed number, Keycloak forgets the attempted username, so no later page (such as "Forgot password") shows which account a number belongs to |
+| A username or email that looks like a number | Signs in as before |
+
+On a running server, `sync-client-urls.py`, which every `deploy.sh up` runs, adds `mobile_number`
+to the patient realm's user profile. It also puts our form where Keycloak's was in
+`shri patient browser forms`. With `MOBILE_SIGN_IN=off` it puts Keycloak's own form back. Run that
+from the current checkout **before rolling back** to a release whose image has no form (`infra/deploy/README.md`,
+Deploy); otherwise no patient could sign in. `reset-demo-users.sh` gives the demo patients the numbers on their
+charts. `app/core/tests/test_keycloak_demo_numbers.py` keeps those numbers equal to the seed's.
+
+`tests/check_patient_realm.py` requires the form and the admin-only attribute in the realm file.
+CI then runs `tests/check_mobile_sign_in.py` against the Keycloak that imported it, with fictional
+accounts. It checks that a number on one account signs in and that the username and email still
+do. It checks that a wrong password, an unknown number and a shared number get the same page in
+about the same time. It also checks that no number is in an event or in Keycloak's log.
+
+**`patients.shri-ai.org` is a sign-in name only** (the patients' account emails, D146). It never
+gets a mail server, and no address on it goes on the email allowlist (`EMAIL_TEAM_ALLOWLIST`), on
+any server.
+
 ## Demo accounts (D95)
 
 `reset-demo-users.sh` puts the demo's synthetic users back, with fixed Keycloak user IDs that the
 database seed refers to (#85): `demo.frontdesk`, `demo.ma`, `demo.doctor` and `demo.admin` in
 `shri-staff`, and `patient1` to `patient4` (Linda Thompson, James Wilson, Maria Gonzalez, Hannah Price) in `shri-patients`
-(`realms/shri-patients.json`), each of whom can also sign in with the chart's email (D147). Safe to
-run again, and every demo `deploy.sh up` and `reset` runs it:
+(`realms/shri-patients.json`), each of whom can also sign in with the chart's email or mobile number
+(D147). Safe to run again, and every demo `deploy.sh up` and `reset` runs it:
 - a **missing** user is created with the password `DEMO_PASSWORD` and sets up the one-time code at its
   first sign-in;
 - an **existing** user keeps its password and authenticator, so presenters enrol once, not before every

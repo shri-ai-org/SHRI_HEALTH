@@ -7,6 +7,8 @@
 # Upgrades follow the 7-day rule and come through a reviewed PR with new checksums.
 
 ARG DEBIAN_IMAGE=debian:trixie-20261005-slim@sha256:a29215f6a35e51e22adffa17f89e9d2ef06214e64a2bad10d765c46aea49f11f
+# The JDK for compiling our extension, in a build stage only (never in the final image).
+ARG JDK_IMAGE=eclipse-temurin:21.0.12.1_1-jdk-noble@sha256:57424b1d8eca9c4cf8a4fe226207027911f08d6758628891bf59fcfb53777029
 
 FROM ${DEBIAN_IMAGE} AS fetch
 ARG KEYCLOAK_VERSION=26.8.1
@@ -38,6 +40,21 @@ RUN set -eu; \
     chmod -R g=u /opt/keycloak; \
     rm /tmp/jre.tar.gz /tmp/keycloak.tar.gz
 
+# Our mobile-number sign-in (D147 (2), extensions/mobile-sign-in): compiled against the Keycloak
+# jars of the distribution fetched above, so it needs no build tool and no other dependency. The
+# JDK lives in this stage only; the final image gets the one jar. The check runs the normalizer's
+# cases (the same as core's) and fails the build on any mismatch.
+FROM ${JDK_IMAGE} AS extension
+COPY --from=fetch /opt/keycloak/lib /opt/keycloak/lib
+COPY extensions/mobile-sign-in /build
+RUN set -eu; cd /build; \
+    javac --release 21 -Xlint:all -Werror -cp '/opt/keycloak/lib/lib/main/*' -d classes \
+      $(find src -name '*.java'); \
+    javac --release 21 -cp classes -d check $(find test -name '*.java'); \
+    java -cp classes:check health.shri.keycloak.MobileNumbersCheck; \
+    cp -r resources/META-INF classes/; \
+    jar --create --file shri-mobile-sign-in.jar -C classes .
+
 FROM ${DEBIAN_IMAGE}
 ARG KEYCLOAK_VERSION=26.8.1
 LABEL org.opencontainers.image.title="shri-keycloak" \
@@ -57,6 +74,8 @@ COPY --from=fetch --chown=10002:0 /opt/keycloak /opt/keycloak
 # staff realm only, a "Forgot password?" link to /password-help (D123); both realms
 # use it (loginTheme in realms/*.json, set on existing realms by sync-client-urls.py).
 COPY --chown=10002:0 themes/shri /opt/keycloak/themes/shri
+# The mobile-number sign-in (D147 (2)); Keycloak registers providers/ at its build on start.
+COPY --from=extension --chown=10002:0 /build/shri-mobile-sign-in.jar /opt/keycloak/providers/shri-mobile-sign-in.jar
 USER 10002
 WORKDIR /opt/keycloak
 EXPOSE 8080 9000

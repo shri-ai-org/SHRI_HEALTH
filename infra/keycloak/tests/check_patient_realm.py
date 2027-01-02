@@ -24,6 +24,8 @@ APP_ABSOLUTE_SECONDS = 4 * 60 * 60
 BACKSTOP_SECONDS = 5 * 60
 SIGN_IN_FLOW = "shri patient browser"
 RESET_FLOW = "shri patient reset"
+#: D147 (2): our form, which also takes the chart's mobile number (extensions/mobile-sign-in).
+MOBILE_FORM = "shri-mobile-number-password-form"
 
 REALM_RULES: dict[str, Any] = {
     "realm": "shri-patients",
@@ -81,6 +83,31 @@ def _steps(flows: dict[str, Any], alias: str) -> list[tuple[str, str]]:
     return out
 
 
+def _mobile_number_problems(realm: dict[str, Any]) -> list[str]:
+    """D147 (2): the user profile has mobile_number, seen and changed by administrators only
+    (core keeps it equal to the chart; the patient can't change it), single-valued, E.164 digits;
+    Keycloak's own four attributes stay; no unmanaged attributes."""
+    found: list[str] = []
+    components = realm.get("components", {}).get("org.keycloak.userprofile.UserProfileProvider", [])
+    if len(components) != 1:
+        return ["the realm must have one user profile (with mobile_number)"]
+    profile = json.loads(components[0]["config"]["kc.user.profile.config"][0])
+    attributes = {a["name"]: a for a in profile.get("attributes", [])}
+    missing = {"username", "email", "firstName", "lastName", "mobile_number"} - set(attributes)
+    if missing:
+        found.append(f"the user profile lacks {sorted(missing)}")
+    mobile = attributes.get("mobile_number", {})
+    if mobile.get("permissions") != {"view": ["admin"], "edit": ["admin"]}:
+        found.append("mobile_number must be seen and changed by administrators only")
+    if mobile.get("multivalued") or "required" in mobile:
+        found.append("mobile_number must be single-valued and optional")
+    if mobile.get("validations", {}).get("pattern", {}).get("pattern") != "^[1-9][0-9]{7,14}$":
+        found.append("mobile_number must be validated as E.164 digits")
+    if profile.get("unmanagedAttributePolicy"):
+        found.append("the user profile must not allow unmanaged attributes")
+    return found
+
+
 def problems(realm: dict[str, Any]) -> list[str]:
     found = [f"realm {key} is {realm.get(key)!r}, must be {want!r}"
              for key, want in REALM_RULES.items() if realm.get(key) != want]
@@ -91,7 +118,7 @@ def problems(realm: dict[str, Any]) -> list[str]:
         found.append("accessTokenLifespan must be at most 5 minutes")
 
     flows = {f["alias"]: f for f in realm.get("authenticationFlows", [])}
-    for alias, needed in ((SIGN_IN_FLOW, ("auth-username-password-form", "auth-otp-form")),
+    for alias, needed in ((SIGN_IN_FLOW, (MOBILE_FORM, "auth-otp-form")),
                           (RESET_FLOW, ("reset-credential-email", "reset-password",
                                         "auth-otp-form"))):
         steps = _steps(flows, alias)
@@ -100,6 +127,9 @@ def problems(realm: dict[str, Any]) -> list[str]:
         if any(requirement == "CONDITIONAL" for _, requirement in steps):
             found.append(f"flow {alias!r} must not have a CONDITIONAL step: the code is asked "
                          "every time")
+    if any(name == "auth-username-password-form" for name, _ in _steps(flows, SIGN_IN_FLOW)):
+        found.append(f"flow {SIGN_IN_FLOW!r} must use {MOBILE_FORM}, not Keycloak's own form")
+    found += _mobile_number_problems(realm)
     totp = next((a for a in realm.get("requiredActions", []) if a.get("alias") == "CONFIGURE_TOTP"),
                 {})
     if not (totp.get("enabled") and totp.get("defaultAction")):

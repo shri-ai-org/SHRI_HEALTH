@@ -84,3 +84,12 @@ jobs:
           KC_URL: http://127.0.0.1:8080/kc
           KC_ADMIN: admin
         run: python3 infra/keycloak/tests/check_realm.py --live
+
+      # D147 (2) in the patient realm as imported: a number on one account signs in to it; a wrong
+      # password, an unknown number and a shared number get one page after about one time; the
+      # number is in no sign-in event and no Keycloak log line.
+      - name: Mobile-number sign-in
+        env:
+          KC_URL: http://127.0.0.1:8080/kc
+          KC_ADMIN: admin
+        run: python3 infra/keycloak/tests/check_mobile_sign_in.py --container kc
