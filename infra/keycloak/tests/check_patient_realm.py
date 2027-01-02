@@ -30,7 +30,7 @@ REALM_RULES: dict[str, Any] = {
     "enabled": True,
     "loginTheme": "shri",  # our theme: the stock one without the sign-in heading (#85)
     "registrationAllowed": False,  # an account only through enrolment (ADR-0013 §3)
-    "registrationEmailAsUsername": True,
+    "registrationEmailAsUsername": False,  # a username or the email signs in (D147 (1))
     "verifyEmail": True,
     "duplicateEmailsAllowed": False,
     "rememberMe": False,  # shared home computers
