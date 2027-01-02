@@ -6,6 +6,7 @@ imaging tests' builder): a few made-up bytes, a placeholder name, never a real i
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import datetime as dt
 import hashlib
 import json
@@ -192,6 +193,22 @@ def _unread(name: str) -> dict[str, Any]:
             "files": [{"file": "IM0001.dcm", "sha256": "0" * 64, "sizeBytes": 10}]}
 
 
+def test_the_checked_manifest_keeps_no_files_bytes_and_refuses_a_later_change(
+        tmp_path: Path) -> None:
+    """Vimal on #85, 2 Jan: holding every case's bytes at once went past the reset's 1 GB. The
+    check keeps each file's path, SHA-256 and header; the bytes are read again when the case is
+    stored, and refused if the file changed since."""
+    [case] = cases.case_manifest(_folder(tmp_path, _files(3, 3600), overlay=_overlay(3600)))
+    assert case.overlay is not None
+    held = [getattr(f, field.name) for f in (*case.files, case.overlay)
+            for field in dataclasses.fields(f)]
+    assert not [v for v in held if isinstance(v, bytes | bytearray | memoryview)]
+    assert case.files[0].read() == (tmp_path / FOLDER / "IM0001.dcm").read_bytes()
+    (tmp_path / FOLDER / "IM0002.dcm").write_bytes(_files(1, 4100)[0])
+    with pytest.raises(ManifestMismatch, match="IM0002.dcm: changed since"):
+        case.files[1].read()
+
+
 #: A folder waiting for its chart, for the mechanism's tests: none is pending since the
 #: breast patients' mammograms moved into ``CASES``.
 PENDING = frozenset({"pending-00001", "pending-00002"})
@@ -351,6 +368,32 @@ def test_a_store_that_loses_an_instance_writes_nothing(
         assert c.execute(text("SELECT count(*) FROM clinical.imaging_study WHERE id = :s"),
                          {"s": sid(cases.CASE_STUDY, 99)}).scalar() == 0
     assert files.store.objects == {}                 # type: ignore[attr-defined]
+
+
+@SKIP_WITHOUT_DATABASE
+@pytest.mark.db
+def test_the_cases_are_read_one_at_a_time(
+        seeded: None, admin_engine: Engine, tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch) -> None:
+    """The second case's files are read only after the first case is in the image store: its
+    file, changed after the check, stops the seed there, with the first case's instances stored
+    and nothing written (cases of their own, 97 and 98, past the real ones)."""
+    for name, n in (("first-case", 97), ("second-case", 98)):
+        monkeypatch.setitem(cases.CASES, name, cases.Case(
+            n, LORRAINE, cases.CASES[FOLDER].report_code, cases.CASES[FOLDER].report_day,
+            "Synthetic", ()))
+    listed = cases.case_manifest(_manifest(tmp_path, [
+        _entry(tmp_path, "first-case", 5300), _entry(tmp_path, "second-case", 5400)]))
+    (tmp_path / "second-case" / "IM0001.dcm").write_bytes(_files(1, 5500)[0])
+    store, files = FakeStore(), SeedFiles(MemoryFileStore(), FakeFileCrypto())
+    with pytest.raises(ManifestMismatch, match="second-case/IM0001.dcm: changed since"):
+        _load(store, files, listed)
+    first = cases.seed_uid(uid(5300))
+    assert [h.study_instance_uid for h in store.instances.values()] == [first] * 3
+    with admin_engine.connect() as c:
+        assert c.execute(text("SELECT count(*) FROM clinical.imaging_study WHERE id = ANY(:s)"),
+                         {"s": [sid(cases.CASE_STUDY, 97), sid(cases.CASE_STUDY, 98)]}
+                         ).scalar() == 0
 
 
 @SKIP_WITHOUT_DATABASE
