@@ -166,6 +166,109 @@ def test_imaging_reports_have_their_text(client: Any, practice: Practice,
     assert only["studiedAt"].startswith("2026-09-15") and "observations" not in only
 
 
+def _letterhead(practice: Practice, report: str, *, line: str | None, phone: str | None) -> None:
+    """The report's performer organization gets an address and a phone."""
+    [org] = _sql(practice, "SELECT organization_id FROM clinical.diagnostic_report_performer "
+                 "WHERE diagnostic_report_id = :r", r=report)
+    if line is not None:
+        _sql(practice, "INSERT INTO clinical.address (id, tenant_id, organization_id, use, line, "
+             "city, state, postal_code, country) VALUES (:i, :t, :o, 'work', ARRAY[:l], "
+             "'San Jose', 'CA', '95112', 'US')", i=str(uuid.uuid4()), t=practice.clinic,
+             o=org[0], l=line)
+    if phone is not None:
+        _sql(practice, "INSERT INTO clinical.contact_point (id, tenant_id, organization_id, "
+             "system, value, rank) VALUES (:i, :t, :o, 'phone', :v, 1)", i=str(uuid.uuid4()),
+             t=practice.clinic, o=org[0], v=phone)
+
+
+def _ordered_by(practice: Practice, report: str, patient: str) -> None:
+    """The report answers an order whose requester is Dr. Rachel Bennett (invented)."""
+    doctor, order = str(uuid.uuid4()), str(uuid.uuid4())
+    _sql(practice, "INSERT INTO clinical.practitioner (id, tenant_id) VALUES (:i, :t)",
+         i=doctor, t=practice.clinic)
+    _sql(practice, "INSERT INTO clinical.human_name (id, tenant_id, practitioner_id, use, family, "
+         "given, prefix, suffix) VALUES (:i, :t, :d, 'official', 'Bennett', ARRAY['Rachel'], "
+         "ARRAY['Dr.'], ARRAY['MD'])", i=str(uuid.uuid4()), t=practice.clinic, d=doctor)
+    _sql(practice, "INSERT INTO clinical.service_request (id, tenant_id, status, intent, "
+         "subject_patient_id, requester_practitioner_id, ext_signed_at, "
+         "ext_signed_by_practitioner_id, code_text) VALUES (:i, :t, 'completed', 'order', :p, "
+         ":d, now(), :d, 'XR Chest 2 Views')", i=order, t=practice.clinic, p=patient, d=doctor)
+    _sql(practice, "INSERT INTO clinical.diagnostic_report_based_on (id, tenant_id, "
+         "diagnostic_report_id, service_request_id) VALUES (:i, :t, :r, :o)",
+         i=str(uuid.uuid4()), t=practice.clinic, r=report, o=order)
+
+
+def test_reports_carry_the_letterhead_and_the_ordering_clinician(
+        client: Any, practice: Practice, users: dict[str, CurrentUser]) -> None:
+    """#954, #957: the facility only when its address or phone is on file and fits the
+    contract; the ordering clinician from the order the report answers."""
+    patient, base = _base(practice)
+    xray = _report(practice, patient, "RAD", "36643-5", "XR Chest 2 Views",
+                   "2026-09-15T17:20:00Z", conclusion="No acute abnormality.",
+                   lab="Lakeside Radiology Group")
+    _letterhead(practice, xray, line="400 Alder Street", phone="(408) 555-0142")
+    _ordered_by(practice, xray, patient)
+    a1c = _report(practice, patient, "LAB", "4548-4", "Hemoglobin A1c", "2026-10-27T16:10:00Z",
+                  lab="Harbor Clinical Laboratory")
+    _letterhead(practice, a1c, line=None, phone="+14085550150")
+    name_only = _report(practice, patient, "LAB", "2345-7", "Glucose", "2026-10-28T16:10:00Z",
+                        lab="Northgate Laboratory")
+    _finish(practice)
+
+    [shown] = client("md").get(f"{base}/imaging-reports").json()["items"]
+    assert shown["facility"] == {
+        "name": "Lakeside Radiology Group", "phone": "+14085550142",
+        "address": {"lines": ["400 Alder Street"], "city": "San Jose", "state": "CA",
+                    "postalCode": "95112", "country": "US"}}
+    assert shown["orderingProvider"] == "Rachel Bennett, MD"
+    assert "accessionNumber" not in shown and "signedBy" not in shown
+    labs = {i["id"]: i for i in client("md").get(f"{base}/lab-results").json()["items"]}
+    assert labs[a1c]["facility"] == {"name": "Harbor Clinical Laboratory",
+                                     "phone": "+14085550150"}
+    assert "facility" not in labs[name_only] and "orderingProvider" not in labs[name_only]
+    assert labs[name_only]["performer"] == "Northgate Laboratory"
+
+
+
+def _as_reported(practice: Practice, report: str, accession: str | None,
+                 signer: str | None) -> None:
+    """What the report itself gives (migration 0062), set while it is still registered."""
+    _sql(practice, "UPDATE clinical.diagnostic_report SET ext_accession_number = :a, "
+         "ext_interpreter_name = :s WHERE id = :r", a=accession, s=signer, r=report)
+
+
+def test_reports_carry_their_accession_number_and_signing_radiologist(
+        client: Any, practice: Practice, users: dict[str, CurrentUser]) -> None:
+    """#954 with 0062: accessionNumber on both kinds, signedBy on imaging; each left out when
+    not on file, and an accession number over the contract's 60 characters is left out, never
+    cut. The ordering clinician's official name comes before one with no use. Invented names
+    and numbers only."""
+    patient, base = _base(practice)
+    xray = _report(practice, patient, "RAD", "36643-5", "XR Chest 2 Views",
+                   "2026-09-15T17:20:00Z", lab="Lakeside Radiology Group")
+    _as_reported(practice, xray, "XR-26-000118", "Alan Whitcombe, MD")
+    _ordered_by(practice, xray, patient)
+    [doctor] = _sql(practice, "SELECT requester_practitioner_id FROM clinical.service_request "
+                    "WHERE subject_patient_id = :p", p=patient)
+    _sql(practice, "INSERT INTO clinical.human_name (id, tenant_id, practitioner_id, family, "
+         "given, created_at) VALUES (:i, :t, :d, 'Bennett', ARRAY['Rae'], now() - interval "
+         "'1 day')", i=str(uuid.uuid4()), t=practice.clinic, d=doctor[0])
+    long_one = _report(practice, patient, "RAD", "24627-2", "CT Chest", "2026-09-20T17:20:00Z")
+    _as_reported(practice, long_one, "A" * 61, None)
+    a1c = _report(practice, patient, "LAB", "4548-4", "Hemoglobin A1c", "2026-10-27T16:10:00Z")
+    _as_reported(practice, a1c, "LR-26-004182", None)
+    plain = _report(practice, patient, "LAB", "2345-7", "Glucose", "2026-10-28T16:10:00Z")
+    _finish(practice)
+
+    images = {i["id"]: i for i in client("md").get(f"{base}/imaging-reports").json()["items"]}
+    assert images[xray]["accessionNumber"] == "XR-26-000118"
+    assert images[xray]["signedBy"] == "Alan Whitcombe, MD"
+    assert images[xray]["orderingProvider"] == "Rachel Bennett, MD"
+    assert "accessionNumber" not in images[long_one] and "signedBy" not in images[long_one]
+    labs = {i["id"]: i for i in client("md").get(f"{base}/lab-results").json()["items"]}
+    assert labs[a1c]["accessionNumber"] == "LR-26-004182" and "signedBy" not in labs[a1c]
+    assert "accessionNumber" not in labs[plain]
+
 def _image(practice: Practice, report: str, caption: str, *, purpose: str = "imaging",
            state: str = "clean", size: int = 64097) -> str:
     """A server-made imaging file (0023) on the report, as the demo seed attaches it."""

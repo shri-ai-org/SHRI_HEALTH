@@ -2,20 +2,23 @@ import { CalendarClock, ClipboardCheck, Clock, MapPin } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { newIdempotencyKey } from '../../../../api/client'
 import type { PortalAppointment, PortalAppointmentCreateReasonCode, PortalBookingFacility, PortalSlot } from '../../../../api/generated/model'
-import { Alert, Button, DateOfBirthInput, EmptyState, Field, formatDate, formatTime, Modal, problemCopy, Select, Spinner, todayIn } from '../../../../design-system'
+import { Alert, Button, DateOfBirthInput, EmptyState, Field, formatDate, formatTime, Modal, Select, Spinner, todayIn } from '../../../../design-system'
 import { cn } from '../../../../design-system/lib/cn'
 import { usePortalApi } from '../../api/portalApi'
 import { toProblem, useResource } from '../../api/useResource'
+import { FailureAlert } from '../../FailureAlert'
+import { focusField, keepsKey, type FieldIssue } from '../../failures'
 import { portalRedesignOn } from '../../features'
 import { ActionBar, ChoiceGroup, FormSection, SummaryCard } from '../../redesign/formKit'
-import { useRouter } from '../../router'
+import { Link, useRouter } from '../../router'
 import { AsyncPanel, ErrorSummary, formatLongDay, PageHeader } from '../../ui'
+import { bookingFailure, limitText, MAX_UPCOMING, upcomingBooked, type BookingFailure } from './bookingFailure'
 
 /*
  * The old "Schedule an appointment" page, on the contract's booking flow (M20): location, then the
  * visit types offered there (each with its length), then the providers for that type, then a date
  * and the free times (`GET /portal/me/slots`). A taken time (`409 booking-conflict`) reads the free
- * times again. Rescheduling keeps the location and visit type and moves the time (and provider).
+ * times again. Any other refusal is explained by `bookingFailure`. Rescheduling keeps the location and visit type and moves the time (and provider).
  */
 
 /** The contract's fixed reasons (`reasonCode`), with the words the clinic sees for each. */
@@ -63,6 +66,8 @@ function nextDays(date: string, last: string, n: number): string[] {
 }
 
 const REDESIGN = portalRedesignOn()
+
+const FIELD_IDS: Record<keyof Form, string> = { facilityId: 'sc-facility', appointmentTypeId: 'sc-type', reason: 'sc-reason', providerId: 'sc-provider', date: 'sc-date', slot: 'sc-time' }
 
 interface Form {
   facilityId: string
@@ -113,28 +118,40 @@ function ScheduleForm({ facilities, existing }: { facilities: PortalBookingFacil
     () => (f.facilityId && f.appointmentTypeId ? api.listBookingProviders(f.facilityId, f.appointmentTypeId) : Promise.resolve([])),
     [f.facilityId, f.appointmentTypeId],
   )
-  const [errors, setErrors] = useState<Array<{ fieldId: string; message: string }>>([])
+  // The patient's other visits still ahead: the clinic allows a few online at a time. A failed read hides the notice only.
+  const ahead = useResource(() => api.listAppointments('upcoming'), [])
+  const aheadCount = ahead.status === 'ready' ? upcomingBooked(ahead.data, openedAt, existing?.id) : 0
+  const [errors, setErrors] = useState<FieldIssue[]>([])
+  // What the server refused, kept until the patient changes that field.
+  const [refused, setRefused] = useState<FieldIssue[]>([])
+  // Counts submits, so the summary takes focus once per try and never while the patient is fixing a field.
+  const [attempt, setAttempt] = useState(0)
   const [picking, setPicking] = useState(false)
   // Bumped after a booking conflict, so the free times are read again.
   const [slotsVersion, setSlotsVersion] = useState(0)
   const [busy, setBusy] = useState(false)
-  const [failure, setFailure] = useState<string | null>(null)
+  const [failure, setFailure] = useState<BookingFailure['failure']>(null)
   const [booked, setBooked] = useState<PortalAppointment | null>(null)
   // One key per chosen time: a retry of the same booking is the same request (API_STANDARDS §10).
   const [key, setKey] = useState(newIdempotencyKey)
   const set = (patch: Partial<Form>) => {
     setF((x) => ({ ...x, ...patch }))
     setKey(newIdempotencyKey())
+    // A new answer clears the server's word on that field, and on the time, which depends on the others.
+    const changed = (Object.keys(patch) as Array<keyof Form>).map((k) => FIELD_IDS[k])
+    setRefused((list) => list.filter((x) => !changed.includes(x.fieldId) && !(x.fieldId === 'sc-time' && patch.reason === undefined)))
   }
-  const err = (id: string) => errors.find((e) => e.fieldId === id)?.message
+  const shown = [...refused, ...errors.filter((e) => !refused.some((x) => x.fieldId === e.fieldId))]
+  const err = (id: string) => shown.find((e) => e.fieldId === id)?.message
   const canPickTime = Boolean(f.facilityId && f.appointmentTypeId && f.providerId && f.date && f.date >= today && f.date <= lastDay)
   const type = types.status === 'ready' ? types.data.find((t) => t.id === f.appointmentTypeId) : undefined
 
   function validate() {
-    const found: typeof errors = []
+    const found: FieldIssue[] = []
     if (!f.facilityId) found.push({ fieldId: 'sc-facility', message: 'Select a location' })
     if (!f.appointmentTypeId) found.push({ fieldId: 'sc-type', message: 'Select an appointment type' })
-    if (!f.reason) found.push({ fieldId: 'sc-reason', message: 'Select a reason for visit' })
+    // A visit being moved keeps its reason, which a visit the clinic booked may not have.
+    if (!existing && !f.reason) found.push({ fieldId: 'sc-reason', message: 'Select a reason for visit' })
     if (!f.providerId) found.push({ fieldId: 'sc-provider', message: 'Select a provider' })
     if (!f.date) found.push({ fieldId: 'sc-date', message: 'Enter a valid date as MM/DD/YYYY' })
     else if (f.date < today || f.date > lastDay) found.push({ fieldId: 'sc-date', message: `Choose a date from ${formatDate(today)} to ${formatDate(lastDay)}` })
@@ -154,7 +171,9 @@ function ScheduleForm({ facilities, existing }: { facilities: PortalBookingFacil
     e.preventDefault()
     const found = validate()
     setErrors(found)
+    setRefused([])
     setFailure(null)
+    setAttempt((n) => n + 1)
     if (found.length || !f.slot) return
     setBusy(true)
     try {
@@ -169,11 +188,19 @@ function ScheduleForm({ facilities, existing }: { facilities: PortalBookingFacil
       window.scrollTo({ top: 0 })
     } catch (error) {
       const p = toProblem(error)
-      if (p.code === 'booking-conflict') {
-        set({ slot: null })
+      // The server gives one answer for a time it can't book and for too many visits ahead; the
+      // patient's own list, read now, tells which.
+      const named = p.errors?.some((x) => x.pointer === '/startAt')
+      const upcoming = named ? await api.listAppointments('upcoming').then((list) => upcomingBooked(list, Date.now(), existing?.id), () => null) : null
+      const why = bookingFailure(p, { moving: Boolean(existing), upcoming, tooLate: existing?.canReschedule === false })
+      if (why.timeGone) {
+        setF((x) => ({ ...x, slot: null }))
         setSlotsVersion((v) => v + 1)
-        setFailure('That time was just taken. Please choose another time for your appointment.')
-      } else setFailure(problemCopy(p).message)
+      }
+      if (!keepsKey(p)) setKey(newIdempotencyKey())
+      setRefused(why.fields)
+      setFailure(why.failure)
+      if (why.fields[0]) focusField(why.fields[0].fieldId)
     } finally {
       setBusy(false)
     }
@@ -208,13 +235,23 @@ function ScheduleForm({ facilities, existing }: { facilities: PortalBookingFacil
       Appointments requested here are for routine visits. To schedule a different kind of visit, please call the clinic.
     </Alert>
   )
+  const seeAppointments = (
+    <Link to="/appointments" className="inline-flex min-h-11 items-center font-semibold underline underline-offset-2">
+      See your appointments
+    </Link>
+  )
   const problems = (
     <>
-      <ErrorSummary errors={errors} />
-      {failure ? (
-        <Alert tone="critical" title="Not scheduled">
-          {failure}
+      {aheadCount >= MAX_UPCOMING && !failure ? (
+        <Alert tone="info" title={`You already have ${aheadCount} ${existing ? 'other ' : ''}upcoming appointments`}>
+          {limitText(Boolean(existing))} {seeAppointments}
         </Alert>
+      ) : null}
+      <ErrorSummary errors={shown} focusKey={attempt} />
+      {failure ? (
+        <FailureAlert key={attempt} title={failure.title}>
+          {failure.text} {failure.seeAppointments ? seeAppointments : null}
+        </FailureAlert>
       ) : null}
     </>
   )
@@ -252,9 +289,9 @@ function ScheduleForm({ facilities, existing }: { facilities: PortalBookingFacil
       </Field>
     )
   const reasonField = REDESIGN ? (
-    <ChoiceGroup id="sc-reason" label="Select reason for visit" required error={err('sc-reason')} options={REASONS.map((r) => ({ value: r.code, label: r.label }))} value={f.reason} onChange={(v) => set({ reason: v })} disabled={Boolean(existing)} />
+    <ChoiceGroup id="sc-reason" label="Select reason for visit" required={!existing} error={err('sc-reason')} options={REASONS.map((r) => ({ value: r.code, label: r.label }))} value={f.reason} onChange={(v) => set({ reason: v })} disabled={Boolean(existing)} />
   ) : (
-    <Field id="sc-reason" label="Select reason for visit" required error={err('sc-reason')}>
+    <Field id="sc-reason" label="Select reason for visit" required={!existing} error={err('sc-reason')}>
       {(p) => (
         <Select {...p} disabled={Boolean(existing)} value={f.reason} onChange={(e) => set({ reason: e.target.value })}>
           <option value="">Select an option</option>
@@ -381,7 +418,7 @@ function ScheduleForm({ facilities, existing }: { facilities: PortalBookingFacil
         rows={[
           { term: 'Location', value: facilityName ?? 'Not chosen yet' },
           { term: 'Type', value: type ? typeLabel(type) : existing ? existing.appointmentType.name : 'Not chosen yet' },
-          { term: 'Reason', value: reasonLabel ?? 'Not chosen yet' },
+          { term: 'Reason', value: reasonLabel ?? (existing ? (existing.reasonForVisit ?? 'Set by your clinic') : 'Not chosen yet') },
           { term: 'Provider', value: provider?.displayName ?? 'Not chosen yet' },
           { term: 'Date and time', value: f.slot ? `${formatLongDay(f.slot.startAt, tz)} at ${formatTime(f.slot.startAt, tz)}` : f.date ? `${formatDate(f.date)}, time not chosen` : 'Not chosen yet' },
           ...(length ? [{ term: 'Length', value: length }] : []),

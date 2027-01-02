@@ -8,6 +8,9 @@
   Brevo; every other address goes to Mailpit. Empty (CI, development): everything goes to Mailpit.
 - **`MAILPIT_SMTP_HOST`** (and port): the demo mail catcher (infra/deploy, demo hosts only).
   Empty: there is nowhere to catch mail, and a message for anyone off the allowlist dead-letters.
+- **`PATIENT_NOTIFICATIONS`** (off by default): the patient's "You have a new item in Shri
+  Health" email (D81; app/integration/patient_notifications.py). Stays off until the address
+  function and the reminder window it reads are on main (Anand).
 - **Never in production** (settings refuse it): Brevo's free plan signs no BAA, so production
   waits for a provider that does (Q15), as configuration only.
 """
@@ -26,6 +29,7 @@ class EmailFields(BaseSettings):
     email_from_name: str = "Shri-AI Health"
     mailpit_smtp_host: str = ""
     mailpit_smtp_port: int = 1025
+    patient_notifications: bool = False
 
     def team_addresses(self) -> frozenset[str]:
         """The allowlist, lower-cased; blanks dropped."""
