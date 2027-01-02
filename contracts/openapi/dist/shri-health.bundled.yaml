@@ -33459,7 +33459,7 @@ paths:
           description: '409. `booking-conflict` (the time was just taken: read the free times again); `idempotency-request-in-progress` (a request with this Idempotency-Key is still running).'
         '422':
           $ref: '#/components/responses/UnprocessableContent'
-          description: 422. `validation-failed` (a field is invalid); `business-rule-violation` (the type is not bookable online, or the time is outside the online booking window; `errors` names `/reasonCode` `required` when it is missing, and `/startAt` `out-of-range` when the patient already has 2 upcoming appointments); `idempotency-key-reused` (the Idempotency-Key was used with a different body).
+          description: 422. `validation-failed` (a field is invalid); `business-rule-violation` (the type is not bookable online, or the time is outside the online booking window; `errors` names `/reasonCode` `required` when it is missing, `/startAt` `out-of-range` when the time can't be booked, and `/startAt` `limit-reached` when the patient already has 2 upcoming appointments); `idempotency-key-reused` (the Idempotency-Key was used with a different body).
         '429':
           $ref: '#/components/responses/TooManyRequests'
           description: 429. `rate-limited` (too many requests).
@@ -33771,7 +33771,7 @@ paths:
           description: 409. `booking-conflict` (the new time was just taken); `invalid-state-transition` (the appointment can no longer be moved); `idempotency-request-in-progress` (a request with this Idempotency-Key is still running).
         '422':
           $ref: '#/components/responses/UnprocessableContent'
-          description: 422. `validation-failed` (a field is invalid); `business-rule-violation` (too late to move online, or the time is outside the online booking window); `idempotency-key-reused` (the Idempotency-Key was used with a different body).
+          description: 422. `validation-failed` (a field is invalid); `business-rule-violation` (too late to move online, or the time is outside the online booking window, `/startAt` `out-of-range`; or the patient has 2 other upcoming appointments, `/startAt` `limit-reached`); `idempotency-key-reused` (the Idempotency-Key was used with a different body).
         '429':
           $ref: '#/components/responses/TooManyRequests'
           description: 429. `rate-limited` (too many requests).
@@ -35956,6 +35956,7 @@ components:
         - not-active
         - refill-already-requested
         - not-refillable
+        - limit-reached
     HumanName:
       title: HumanName
       description: A person's name, mirroring FHIR `HumanName` (API_STANDARDS §6.2). Always an identifier under HIPAA.

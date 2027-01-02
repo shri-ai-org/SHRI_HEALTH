@@ -1016,8 +1016,8 @@ paths:
           $ref: ../components/responses/UnprocessableContent.yaml
           description: 422. `validation-failed` (a field is invalid); `business-rule-violation` (the type is not bookable
             online, or the time is outside the online booking window; `errors` names `/reasonCode` `required` when it is missing,
-            and `/startAt` `out-of-range` when the patient already has 2 upcoming appointments); `idempotency-key-reused`
-            (the Idempotency-Key was used with a different body).
+            `/startAt` `out-of-range` when the time can't be booked, and `/startAt` `limit-reached` when the patient already
+            has 2 upcoming appointments); `idempotency-key-reused` (the Idempotency-Key was used with a different body).
         '429': *id003
         '500': *id004
   /portal/me/appointments/{appointmentId}:
@@ -1239,8 +1239,9 @@ paths:
         '422':
           $ref: ../components/responses/UnprocessableContent.yaml
           description: 422. `validation-failed` (a field is invalid); `business-rule-violation` (too late to move online,
-            or the time is outside the online booking window); `idempotency-key-reused` (the Idempotency-Key was used with
-            a different body).
+            or the time is outside the online booking window, `/startAt` `out-of-range`; or the patient has 2 other upcoming
+            appointments, `/startAt` `limit-reached`); `idempotency-key-reused` (the Idempotency-Key was used with a different
+            body).
         '429': *id003
         '500': *id004
   /portal/booking/facilities:

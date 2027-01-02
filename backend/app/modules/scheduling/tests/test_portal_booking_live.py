@@ -148,7 +148,9 @@ def test_each_booking_rule(portal_app: TestClient, portal_chart: PortalChart) ->
     tomorrow = (dt.datetime.now(dt.UTC) + dt.timedelta(hours=20)).replace(microsecond=0)
     too_soon = a.post(MINE, {**_body(portal_chart, fu, free[0]),
                              "startAt": tomorrow.isoformat()})
-    assert too_soon.status_code == 422 and too_soon.json()["errors"][0]["pointer"] == "/startAt"
+    assert too_soon.status_code == 422
+    assert too_soon.json()["errors"] == [
+        {"in": "body", "pointer": "/startAt", "code": "out-of-range"}]
     far = (dt.datetime.now(dt.UTC) + dt.timedelta(days=61)).replace(microsecond=0)
     too_far = a.post(MINE, {**_body(portal_chart, fu, free[0]), "startAt": far.isoformat()})
     assert too_far.status_code == 422
@@ -157,7 +159,9 @@ def test_each_booking_rule(portal_app: TestClient, portal_chart: PortalChart) ->
     # Patient A has one visit ahead; one more is allowed, a third is refused.
     assert a.post(MINE, _body(portal_chart, fu, free[0])).status_code == 201
     third = a.post(MINE, _body(portal_chart, fu, free[-1]))
-    assert third.status_code == 422 and third.json()["errors"][0]["pointer"] == "/startAt"
+    assert third.status_code == 422
+    assert third.json()["errors"] == [  # not the time's own code: another time won't help
+        {"in": "body", "pointer": "/startAt", "code": "limit-reached"}]
 
 
 def test_a_taken_time_is_a_conflict(portal_app: TestClient, portal_chart: PortalChart) -> None:
