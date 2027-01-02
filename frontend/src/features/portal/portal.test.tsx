@@ -304,7 +304,7 @@ describe('appointments (B8a)', () => {
     await fillBooking(user)
     await pickFirstTime(user)
     await user.click(screen.getByRole('button', { name: 'Schedule' }))
-    expect(await screen.findByText(/That time was just taken/)).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: /That time was just taken/ })).toBeInTheDocument()
     const reads = server.slotReads()
     await pickFirstTime(user)
     expect(server.slotReads()).toBe(reads + 1)

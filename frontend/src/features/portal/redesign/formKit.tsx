@@ -69,8 +69,9 @@ export function ChoiceGroup({ id, label, hint, error, required, options, value, 
               key={o.value}
               className={cn(
                 'rd-choice flex min-h-12 cursor-pointer items-center gap-2.5 rounded-xl border-[1.5px] px-3.5 py-2',
-                on ? 'border-(--rd-current-ink) bg-(--rd-current-bg) text-(--rd-current-ink)' : 'border-(--rd-field-line) bg-(--rd-card) text-(--rd-ink) hover:border-(--rd-muted)',
-                error && !value ? 'border-(--rd-rose-ink)' : '',
+                // Nothing chosen: every option is in error. A refused choice: only that one.
+                error && (!value || on) ? 'border-(--rd-rose-ink)' : on ? 'border-(--rd-current-ink)' : 'border-(--rd-field-line) hover:border-(--rd-muted)',
+                on ? 'bg-(--rd-current-bg) text-(--rd-current-ink)' : 'bg-(--rd-card) text-(--rd-ink)',
                 disabled ? 'cursor-not-allowed opacity-60' : '',
               )}
             >
@@ -92,12 +93,18 @@ export function ChoiceGroup({ id, label, hint, error, required, options, value, 
   )
 }
 
+export interface ErrorSummaryProps {
+  errors: Array<{ fieldId: string; message: string }>
+  /** Focus moves here when this changes: a count of submits for a form that checks again as the patient types. Default: each new list. */
+  focusKey?: unknown
+}
+
 /** The calm error summary: soft tint, a count, links that move focus to each field (WCAG 3.3.1). */
-export function CalmErrorSummary({ errors }: { errors: Array<{ fieldId: string; message: string }> }) {
+export function CalmErrorSummary({ errors, focusKey = errors }: ErrorSummaryProps) {
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (errors.length > 0) box.current?.focus()
-  }, [errors])
+    box.current?.focus()
+  }, [focusKey])
   if (errors.length === 0) return null
   return (
     <div ref={box} tabIndex={-1} role="alert" className="rd-tone-rose flex gap-3 rounded-xl border border-(--rd-line) bg-(--rd-bg) px-4 py-3 text-(--rd-ink-tone) outline-none focus-visible:ring-2 focus-visible:ring-(--rd-ink-tone)">
@@ -109,7 +116,7 @@ export function CalmErrorSummary({ errors }: { errors: Array<{ fieldId: string; 
             <li key={e.fieldId}>
               <a
                 href={`#${e.fieldId}`}
-                className="underline underline-offset-2"
+                className="inline-flex min-h-11 items-center underline underline-offset-2 lg:min-h-0"
                 onClick={(ev) => {
                   ev.preventDefault()
                   document.getElementById(e.fieldId)?.focus()
