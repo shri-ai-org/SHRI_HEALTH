@@ -63,7 +63,7 @@ PATIENT_ID=8e477695-3ea5-4082-8765-2b8edee9123c
 LINDA_ID=0c68d15e-31b0-5304-a9cd-45249750cd9f
 JAMES_ID=feaa8ff7-9d2e-5daf-b8e3-f3cc17cf4884
 MARIA_ID=34cc0a76-1f26-52fd-b018-999c7099a876
-PATIENT_EMAIL_DOMAIN=patients.shri-ai.test
+PATIENT_EMAIL_DOMAIN=patients.shri-ai.org
 
 CURL="curl -sS --fail-with-body"
 [ "${KC_INSECURE:-}" = 1 ] && CURL="$CURL -k"  # the local self-signed certificate only
