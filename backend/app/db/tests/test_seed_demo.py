@@ -477,14 +477,17 @@ def test_each_history_patients_conditions() -> None:
 
 
 def test_the_portal_accounts_have_their_posted_ids() -> None:
-    """The Keycloak IDs posted on #85: UUIDv5 of the username, for the three patients."""
+    """The Keycloak IDs posted on #85 (UUIDv5 of each patient's first, email-style username)
+    stay the same under D147's short sign-in names, Vimal's patient1 to patient4 of 31 Dec."""
     import uuid
 
     names = {p.n: f"{p.given}.{p.family}".lower() for p in demo.SHOWN_PATIENTS}
     for _n, patient, username, subject in demo.PORTAL_USERS:
-        assert username == names[patient]
-        assert subject == str(uuid.uuid5(demo.PORTAL_NAMESPACE, username))
-    assert [patient for _, patient, _, _ in demo.PORTAL_USERS] == [3, 4, 7]
+        assert demo.POSTED_AS[username] == names[patient]
+        assert subject == str(uuid.uuid5(demo.PORTAL_NAMESPACE, demo.POSTED_AS[username]))
+    assert [(patient, username) for _, patient, username, _ in demo.PORTAL_USERS] == [
+        (3, "patient1"), (4, "patient2"), (7, "patient3")]
+    assert demo.DEMO_PORTAL_USERNAME == "patient4"
 
 
 def test_the_portal_accounts_match_the_realm_script_where_it_has_them() -> None:
