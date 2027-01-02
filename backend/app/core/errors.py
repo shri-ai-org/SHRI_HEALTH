@@ -91,6 +91,9 @@ FIELD_CODES = frozenset({
     "not-active", "refill-already-requested", "not-refillable",
     # Ordering a test already active for the patient from the last 7 days (createOrder, #400).
     "duplicate-order",
+    # Booking from the portal past the limit on upcoming visits (Vimal, #85): the limit only;
+    # a time outside the booking window stays out-of-range.
+    "limit-reached",
 })
 
 
