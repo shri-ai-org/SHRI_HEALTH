@@ -109,10 +109,27 @@ def test_each_of_the_next_13_working_days_has_the_demo_days_visits_at_the_same_t
         assert visits[0][1] == FIRST, day                      # Lorraine first, every day
         assert all(s.astimezone(SJ).time() == clock[n] for s, n in visits), day
         assert len(visits) >= 6, day                          # server_check's "visits today"
-    left_out = {(d, n) for d in days for n in demo.VISIT_ORDER} - {
-        (d, n) for d in days for _, n in after[d]}
+    copied = [n for n in demo.VISIT_ORDER if n != demo.BOOKS_ONLINE]
+    left_out = {(d, n) for d in days for n in copied} - {(d, n) for d in days for _, n in after[d]}
     # Only where a visit the seed books elsewhere is in the way (pack 2's revisits).
     assert len(left_out) <= 4, sorted(left_out)
+    assert not [d for d in days if demo.BOOKS_ONLINE in [n for _, n in after[d]]]
+
+
+@pytest.mark.db
+@SKIP_WITHOUT_DATABASE
+def test_james_wilson_keeps_one_upcoming_visit_so_he_can_book_online(db: Session) -> None:
+    """Minalini and Vimal on #85, 2 Jan: the portal allows 2 upcoming visits, so with every copy
+    James could neither book nor move a visit online. He keeps only his visit on the demo day."""
+    james = demo.todays_patients()[demo.BOOKS_ONLINE]
+    assert (james.given, james.family) == ("James", "Wilson")
+    assert demo.BOOKS_ONLINE in demo.VISIT_ORDER
+    demo.book_window(db, RESET_AT)
+    upcoming = db.execute(text(
+        "SELECT a.id FROM clinical.appointment a WHERE a.subject_patient_id = :p AND "
+        "a.status = 'booked' AND a.start > :now"),
+        {"p": sid(demo.PATIENT, demo.BOOKS_ONLINE), "now": RESET_AT}).scalars().all()
+    assert upcoming == [sid(demo.APPOINTMENT, demo.BOOKS_ONLINE)]
 
 
 @pytest.mark.db
@@ -225,7 +242,8 @@ def test_a_reset_on_any_day_books_the_first_visit_at_7_05_on_each_working_day_an
     """The audit's case (#85 7999177333): a reset at 06:55 books the first visit (Linda then,
     Lorraine since 29 Dec) at 07:05. The demo day's
     visits are moved to ``reset`` (same order and spacing) as that reset would book them; every
-    copy is then on a working day, and every working day has all of them, the first at 07:05."""
+    copy is then on a working day, and every working day has all of them but James Wilson's
+    (``demo.BOOKS_ONLINE``), the first at 07:05."""
     ids = [sid(demo.APPOINTMENT, n) for n in demo.VISIT_ORDER]
     first = db.get_one(demo.M["appointment"], sid(demo.APPOINTMENT, FIRST))
     shift = dt.datetime.combine(reset, dt.time(7, 5), SJ) - first.start
@@ -237,10 +255,11 @@ def test_a_reset_on_any_day_books_the_first_visit_at_7_05_on_each_working_day_an
     by_day = _visits(db)
     days = demo.window_days(reset)
     copies = {d: v for d, v in by_day.items() if d > reset}
-    assert sorted(copies) == days and written == len(days) * len(demo.VISIT_ORDER)
+    copied = [n for n in demo.VISIT_ORDER if n != demo.BOOKS_ONLINE]   # James keeps one visit
+    assert sorted(copies) == days and written == len(days) * len(copied)
     assert all(demo.is_working_day(d) for d in copies)
     for day in days:
         visits = copies[day]
-        assert [n for _, n in visits] == list(demo.VISIT_ORDER), day
+        assert [n for _, n in visits] == copied, day
         assert visits[0][0] == dt.datetime.combine(day, dt.time(7, 5), SJ), day
     assert demo.book_window(db, reset_at) == 0                 # a rerun books nothing more

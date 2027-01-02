@@ -52,6 +52,7 @@ from app.db.models import MAPPERS, systems
 from app.db.seed.demo import CLINIC_ZONE, PAST_APPOINTMENT, PATIENT, PATIENTS
 from app.db.seed.history import DOCTOR, DOCTOR_USER, HISTORY, _as_user, _exists
 from app.db.seed.images import ManifestMismatch, SeedFiles, SeedImage, manifest, seed_files
+from app.db.seed.reports import SeedFhirStore
 from app.db.seed.starter import ORG, sid
 from app.modules.files.storage import store_generated
 
@@ -704,7 +705,7 @@ async def load_results(engine: AsyncEngine, files: SeedFiles) -> int:
     checked before anything is written (``ManifestMismatch``)."""
     from app.db.seed import stroke  # the later layer, which imports this one
 
-    store, written, listed = fs.SqlFhirStore(), set(), manifest()
+    store, written, listed = SeedFhirStore(), set(), manifest()
     for i in listed:
         if not any(s.category == "RAD" and i.fits(s.patient, s.code, s.done[0])
                    for s in STUDIES) and not stroke.has_report_for(i):

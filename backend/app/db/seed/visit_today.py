@@ -74,6 +74,7 @@ from app.db.seed.history import (
     _exists,
     bmi,
 )
+from app.db.seed.reports import SeedFhirStore
 from app.db.seed.starter import ROOM, SITE, sid
 
 M = MAPPERS
@@ -294,7 +295,7 @@ async def load_visit_today(engine: AsyncEngine, now: dt.datetime | None = None) 
 
 async def write(db: AsyncSession, now: dt.datetime) -> int:
     """Every part in the caller's transaction, in the demo clinic, as the demo doctor."""
-    store = fs.SqlFhirStore()
+    store = SeedFhirStore()
     db.info[TENANT_ID_INFO_KEY] = CLINIC_A
     await db.execute(text("SET LOCAL search_path = clinical, admin, audit, public"))
     await db.execute(text(
