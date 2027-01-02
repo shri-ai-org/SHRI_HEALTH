@@ -22,3 +22,4 @@ x-extensible-enum:
   - not-active
   - refill-already-requested
   - not-refillable
+  - limit-reached

@@ -236,7 +236,7 @@ async def _checked_start(db: Any, reads: Reads, patient: PortalPatient, policy: 
         raise Forbidden("This chart can't book online; please call the clinic",
                         code="permission-denied")
     if await reads.upcoming_count(db, patient.patient_id, now, exclude) >= MAX_UPCOMING:
-        raise _rule("/startAt", "out-of-range")
+        raise _rule("/startAt", "limit-reached")
 
 
 async def book(db: AsyncSession, reads: Reads, ref: PracticeSetupReads, patient: PortalPatient,
