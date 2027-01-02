@@ -51,8 +51,10 @@ size, and its own Series Instance UID). ``case_manifest()`` reads it and refuses
 ``ManifestMismatch``, when a file is missing, isn't the file the manifest pins, isn't a DICOM
 file of the listed study and series, or repeats an instance; or when a case is neither one this
 module knows (``CASES``) nor one waiting for its chart (``PENDING_CASES``, skipped). So a
-changed file never reaches a chart. With no ``SEED_CASES_DIR`` (development, CI) there are no
-studies and nothing is written.
+changed file never reaches a chart. The check keeps each file's path, SHA-256 and header, never
+its bytes: a case's files are read again, and checked again, only when that case is stored, one
+case at a time (Vimal on #85, 2 Jan: every case held at once went past the reset's 1 GB).
+With no ``SEED_CASES_DIR`` (development, CI) there are no studies and nothing is written.
 
 **How a case is loaded,** in one transaction, as shri_migrator in the demo clinic, as the demo
 doctor, after ``results``, ``stroke``, ``bleeds``, ``breast_stroke`` and ``lung``:
@@ -264,8 +266,17 @@ class CaseFile:
     file: str
     sha256: str
     size_bytes: int
-    data: bytes
     header: dicom.Header
+    #: Where the checked file is; its bytes are read again only when its case is stored.
+    path: Path
+
+    def read(self) -> bytes:
+        """The file's bytes, refused when they are no longer the ones the manifest pins."""
+        data = self.path.read_bytes()
+        if hashlib.sha256(data).hexdigest() != self.sha256 or len(data) != self.size_bytes:
+            raise ManifestMismatch(f"{self.path.parent.name}/{self.file}: changed since the "
+                                   "manifest was checked")
+        return data
 
 
 @dataclass(frozen=True)
@@ -314,7 +325,7 @@ def _file(folder: Path, name: str, entry: dict[str, Any]) -> CaseFile:
         header = dicom.read_header(data)
     except dicom.NotDicom:
         raise ManifestMismatch(f"{name}/{file}: not a DICOM file the import can read") from None
-    return CaseFile(file, entry["sha256"], len(data), data, header)
+    return CaseFile(file, entry["sha256"], len(data), header, path)
 
 
 def case_manifest(folder: Path | None = None) -> tuple[SeedCase, ...]:
@@ -496,14 +507,16 @@ async def _load_case(db: AsyncSession, store: CaseStore, files: SeedFiles,
         await files.store.delete(storage_key(CLINIC_A, file_id))
     mapping = _mapping(seeded)
     new_study = mapping[seeded.study_uid]
-    instances = [*seeded.files, *([seeded.overlay] if seeded.overlay else [])]
-    await store.store([dicom.reidentify(f.data, mapping) for f in instances])
-    if await _stored(store, new_study) != len(instances):
+    # This case's bytes only, read here and let go when it returns (one case at a time).
+    data = [f.read() for f in seeded.files]
+    outline = [seeded.overlay.read()] if seeded.overlay else []
+    await store.store([dicom.reidentify(d, mapping) for d in [*data, *outline]])
+    if await _stored(store, new_study) != len(data) + len(outline):
         raise RuntimeError(f"{seeded.folder}: the image store didn't file every instance "
                            "under the study")
-    for file_id, f in zip(file_ids, seeded.files, strict=True):
+    for file_id, d in zip(file_ids, data, strict=True):
         await store_generated(db, files.store, files.crypto, purpose="imaging",
-                              content_type="application/dicom", data=f.data, file_id=file_id)
+                              content_type="application/dicom", data=d, file_id=file_id)
     modalities = tuple(sorted({f.header.modality for f in seeded.files if f.header.modality}))
     patient = sid(PATIENT, case.patient)
     await create_imaging_study(db, ImagingStudyIn(
