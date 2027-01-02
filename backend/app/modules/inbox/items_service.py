@@ -28,9 +28,10 @@ kind, the priority or the status; never a title, a body or a reply, D81):
   thread.
 - reply: anyone who sees the item, through ``admin.inbox_reply``. ``assignBack`` hands a
   message or task between its assignee and its sender (``hand_back_to``). ``toPatient`` only on
-  a ``patient-message``. The patient is not told outside the app yet: the integration engine
-  has no ``portal-message`` email, whose only text would be D81's "You have a new item in Shri
-  Health".
+  a ``patient-message``; a reply to the patient also queues D81's "new item" email
+  (``notify_patient``, kind ``message``, keyed by the reply) in the same transaction, which
+  queues nothing when the setting, the clinic's connection or the patient's portal account is
+  missing.
 
 Nothing here logs a title, a body, a reply or a reason.
 """
@@ -60,6 +61,7 @@ from app.core.errors import (
 )
 from app.core.events import ROLE
 from app.core.permissions import roles_allow
+from app.integration.patient_notifications import notify_patient
 
 from ..history.service import decode_cursor, encode_cursor
 from . import items_schemas as s
@@ -610,9 +612,11 @@ async def reply(db: AsyncSession, store: InboxStore, view: ChartView, check: Cha
     if not body.text.strip():
         raise _invalid("/text", "required")
     try:
-        await store.reply(db, row.id, body.text, body.to_patient)
+        reply_id = await store.reply(db, row.id, body.text, body.to_patient)
     except Refused as refused:
         raise _refusal(refused.reason, row) from None
+    if body.to_patient and row.patient_id is not None:
+        await notify_patient(db, row.patient_id, "message", reply_id)
     if body.assign_back:
         to = hand_back_to(user, row, await store.events(db, row.id))
         if to is not None:
